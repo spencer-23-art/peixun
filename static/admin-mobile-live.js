@@ -181,16 +181,18 @@
     var downloaded = Number(r.is_gate_downloaded) === 1;
     var image = photoUrl(r.photo_path);
     var checked = selectedRecord(r.id);
+    var qualifiedSigned = Number(r.is_exam_passed) === 1 && Number(r.is_exam_signed) === 1;
     var attCount = Number(r.attachment_count) || 0;
     var ageWarning = r.gender === '女' ? Number(r.age) >= 55 : Number(r.age) >= 60;
     var ageHtml = (ageWarning ? '<span style="color:#ff0000;font-weight:bold;">' : '') + esc(r.age || '--') + '岁' + (ageWarning ? '</span>' : '');
+    var btnBaseStyle = 'display:inline-flex;align-items:center;justify-content:center;height:30px;min-height:30px;padding:0 7px;font-size:.73rem;line-height:1;box-sizing:border-box;white-space:nowrap;';
     return '<article class="record-card ' + (downloaded ? 'is-downloaded' : '') + ' ' + (checked ? 'is-selected' : '') + '"><div class="record-head"><input class="record-select" type="checkbox" ' + (checked ? 'checked' : '') + ' aria-label="选择' + esc(r.name) + '" onchange="mobileAdminToggleRecord(' + Number(r.id) + ',this.checked)"><div class="person-line"><div class="person">' +
       (image ? '<button class="photo-thumb" type="button" aria-label="放大' + esc(r.name) + '照片" onclick="zoomImage(' + jsArg(image) + ')"><img src="' + esc(image) + '" alt="' + esc(r.name) + '照片"></button>' : '<div class="avatar">' + esc(initials(r.name)) + '</div>') +
       '<div><div class="person-name">' + esc(r.name) + '</div><div class="person-meta">' + esc(r.gender || '--') + ' · ' + ageHtml + ' · ' + esc(r.education || '--') + '</div></div></div><span class="state-pill ' + (downloaded ? '' : 'warning') + '">' + (downloaded ? '已下载' : '待下载') + '</span></div></div>' +
       '<div class="record-details"><div><span>工作单位</span><strong>' + esc(r.company || '暂无单位') + '</strong></div><div><span>联系电话</span><strong>' + esc(r.phone || '--') + '</strong></div><div><span>身份证号</span><strong>' + esc(r.id_card || '--') + '</strong></div><div><span>录入人</span><strong>' + esc(r.recorder_name || '系统管理员') + '</strong></div><div><span>岗位 / 区域</span><strong>' + esc(r.job || '--') + ' · ' + esc(r.region_auth || '--') + '</strong></div>' +
       (attCount > 0 ? '<div><span>备注附件</span><strong>' + attCount + ' 个</strong></div>' : '') +
       (r.remark ? '<div class="wide"><span>备注</span><strong>' + esc(r.remark) + '</strong></div>' : '') + '</div>' +
-      '<div class="card-footer"><span class="record-time">录入 ' + esc(displayTime(r.created_at)) + '</span><span style="display:inline-flex;align-items:center;gap:5px;flex-wrap:nowrap;flex-shrink:0;"><button class="small-action" type="button" onclick="openRecordDetail(' + Number(r.id) + ')">详情</button>' + (isPrimaryAdmin() ? '<button class="small-action" type="button" onclick="openEmployeeArchive(' + Number(r.id) + ')">档案</button>' : '') + '<button class="small-action" type="button" onclick="deleteRecord(' + Number(r.id) + ')">删除</button></span></div></article>';
+      '<div class="card-footer" style="gap:6px;"><span class="record-time" style="min-width:0;line-height:1.3;">录入 ' + esc(displayTime(r.created_at)) + '</span><span style="display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap;flex-shrink:0;">' + (qualifiedSigned ? '<span class="small-action" style="' + btnBaseStyle + 'color:#fff;background:#dc2626;border-color:#dc2626;cursor:default;">合格</span>' : '') + '<button class="small-action" type="button" style="' + btnBaseStyle + '" onclick="openRecordDetail(' + Number(r.id) + ')">详情</button>' + (isPrimaryAdmin() ? '<button class="small-action" type="button" style="' + btnBaseStyle + '" onclick="openEmployeeArchive(' + Number(r.id) + ')">档案</button>' : '') + '<button class="small-action" type="button" style="' + btnBaseStyle + '" onclick="deleteRecord(' + Number(r.id) + ')">删除</button></span></div></article>';
   }
   function recordPager() {
     var page = 1, total = 0, limit = 20;
