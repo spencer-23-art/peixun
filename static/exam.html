@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>培训信息录入系统 - 在线答题</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=1.0.8">
+  <link rel="stylesheet" href="/static/css/style.css?v=1.0.9">
   <style>
     /* ===== App 外壳：模拟原生体验 ===== */
     * { -webkit-tap-highlight-color: transparent; }
@@ -18,13 +18,6 @@
       display: flex;
       justify-content: center;
       background: var(--bg-dark, #0f172a);
-    }
-    :where(a, button, input, select, textarea, canvas, [tabindex]):focus-visible {
-      outline: 2px solid #93c5fd;
-      outline-offset: 2px;
-    }
-    h1, h2, h3 {
-      text-wrap: balance;
     }
 
     /* App 容器：居中，手机全屏，PC端限宽 */
@@ -61,6 +54,19 @@
     }
     .panel.hidden { display: none !important; }
 
+    /* 去掉旧的 glass-container 样式干扰 */
+    .glass-container {
+      background: none !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border: none !important;
+      box-shadow: none !important;
+      border-radius: 0 !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      max-width: none !important;
+    }
+
     /* ===== 开始页 ===== */
     #start-panel .start-header {
       padding: 12px 20px 4px;
@@ -89,10 +95,9 @@
       gap: 16px;
       -webkit-overflow-scrolling: touch;
     }
-    .start-content h1 {
+    .start-content h2 {
       font-size: 20px; font-weight: 500; color: var(--text-main);
       margin: 8px 0 2px; text-align: center;
-      background: none; -webkit-text-fill-color: currentColor;
     }
     .start-content .subtitle {
       font-size: 14px; color: var(--text-muted);
@@ -109,9 +114,7 @@
       border: 1px solid rgba(255,255,255,0.1);
       border-radius: 10px;
       padding: 13px 14px;
-      color: var(--text-main);
-      font-size: max(1rem, 1em);
-      min-height: 44px;
+      color: var(--text-main); font-size: 16px;
     }
     .start-content .form-control:focus {
       border-color: var(--primary-color, #6366f1);
@@ -138,7 +141,6 @@
       padding: 15px; border-radius: 12px;
       font-size: 17px; font-weight: 500;
       border: none; cursor: pointer;
-      min-height: 48px;
     }
     .alert { font-size: 14px; padding: 10px 12px; border-radius: 8px; }
     .alert-error { background: rgba(239,68,68,0.1); color: var(--danger-color); border: 1px solid rgba(239,68,68,0.2); }
@@ -384,18 +386,18 @@
     .result-area {
       flex: 1;
       overflow-y: auto;
-      padding: 16px 20px;
+      padding: 20px;
       display: flex; flex-direction: column;
       -webkit-overflow-scrolling: touch;
     }
     .result-icon-wrap {
-      width: 68px; height: 68px;
+      width: 76px; height: 76px;
       border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
-      margin: 4px auto 12px;
+      margin: 8px auto 14px;
       flex-shrink: 0;
     }
-    .result-icon-wrap svg { width: 34px; height: 34px; }
+    .result-icon-wrap svg { width: 38px; height: 38px; }
     .result-icon-pass {
       background: rgba(16,185,129,0.15);
       border: 2px solid var(--accent-color, #10b981);
@@ -407,26 +409,26 @@
     }
     .result-icon-fail svg { stroke: var(--danger-color, #ef4444); }
     .result-score {
-      font-size: 34px; font-weight: 600;
+      font-size: 36px; font-weight: 500;
       color: var(--text-main);
       text-align: center; margin: 0 0 6px;
     }
-    .result-score .score-unit { font-size: 17px; color: var(--text-muted); font-weight: 400; }
+    .result-score .score-unit { font-size: 18px; color: var(--text-muted); }
     .result-message {
-      font-size: 15px; text-align: center; margin: 0 0 14px;
+      font-size: 16px; text-align: center; margin: 0 0 18px;
     }
     .result-details {
       background: rgba(255,255,255,0.03);
-      border: 1px solid rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.06);
       border-radius: 12px;
-      padding: 12px 14px;
-      margin-bottom: 14px;
+      padding: 16px;
+      margin-bottom: 16px;
     }
     .detail-row {
       display: flex; justify-content: space-between;
-      padding: 7px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
-      font-size: 14px;
+      padding: 9px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+      font-size: 15px;
     }
     .detail-row:last-child { border-bottom: none; }
     .detail-row .detail-label { color: var(--text-muted); }
@@ -536,11 +538,10 @@
     }
     .result-footer .btn {
       width: 100%; box-sizing: border-box;
-      padding: 13px; border-radius: 12px;
-      font-size: 16px; font-weight: 500;
+      padding: 15px; border-radius: 12px;
+      font-size: 17px; font-weight: 500;
       border: none; cursor: pointer;
       text-align: center;
-      min-height: 46px;
     }
     .result-footer .btn-primary { background: var(--primary-color, #6366f1); color: white; }
     .result-footer .btn-secondary {
@@ -598,7 +599,7 @@
       </div>
 
       <div class="start-content">
-        <h1 id="start-page-heading">填写考试信息</h1>
+        <h2 id="start-page-heading">填写考试信息</h2>
         <p class="subtitle">请完善个人信息后开始答题</p>
 
         <div class="alert alert-error" id="start-error" role="alert" style="display:none;"></div>

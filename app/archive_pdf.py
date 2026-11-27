@@ -683,7 +683,6 @@ def render_employee_archive_pdf(archive: dict) -> bytes:
     story.append(_p("二、安全教育考核完成情况", s_section))
     exam_headers = [
         _p("考试科目", s_th),
-        _p("考核完成时间", s_th),
         _p("考试成绩", s_th),
         _p("考核状态", s_th),
         _p("本人签字", s_th),
@@ -699,7 +698,6 @@ def render_employee_archive_pdf(archive: dict) -> bytes:
         s_arch_p = ParagraphStyle("ArchVal", parent=s_td_c, textColor=arch_color)
         exam_row = [
             _p(f"{exam['exam_type']}安全考核", s_td_c),
-            _p(str(exam["created_at"] or "—")[:16], s_td_c),
             _p(f"{exam['score']} 分", s_td_c),
             _p(exam["exam_status"], s_status_p),
             _p(exam["sign_status"], s_sign_p),
@@ -710,7 +708,6 @@ def render_employee_archive_pdf(archive: dict) -> bytes:
         exam_row = [
             _p("在线安全考核", s_td_c),
             _p("—", s_td_c),
-            _p("—", s_td_c),
             _p("未考核", s_td_c),
             _p("未签字", s_td_c),
             _p("—", s_td_c),
@@ -719,7 +716,7 @@ def render_employee_archive_pdf(archive: dict) -> bytes:
 
     exam_summary_tbl = Table(
         [exam_headers, exam_row],
-        colWidths=[28 * mm, 32 * mm, 20 * mm, 20 * mm, 20 * mm, 32 * mm, 28 * mm],
+        colWidths=[46 * mm, 22 * mm, 22 * mm, 22 * mm, 40 * mm, 28 * mm],
     )
     exam_summary_tbl.setStyle(
         TableStyle(
@@ -809,7 +806,7 @@ def render_employee_archive_pdf(archive: dict) -> bytes:
             ],
             [
                 _p(
-                    f"{exam['exam_type']}安全考核   {len(details)} 题 ｜ 考试成绩 {exam['score']} 分（{exam['exam_status']}） ｜ 考核时间 {exam['time_range']}",
+                    f"{exam['exam_type']}安全考核   共 {len(details)} 题 ｜ 考试成绩 {exam['score']} 分（{exam['exam_status']}）",
                     s_label,
                 ),
                 "",

@@ -24,22 +24,6 @@
   white-space: nowrap !important;
 }
 
-:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid #93c5fd;
-  outline-offset: 2px;
-}
-
-dialog:modal {
-  overscroll-behavior: contain;
-}
-
-dialog::backdrop {
-  overflow: hidden;
-  overscroll-behavior: contain;
-  background: rgba(2, 6, 23, 0.72);
-  backdrop-filter: blur(4px);
-}
-
 * {
   box-sizing: border-box;
   margin: 0;
@@ -766,18 +750,5 @@ tr:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-h1, h2, h3 {
-  text-wrap: balance;
-}
-
-@media (pointer: coarse) {
-  .btn, .form-control, select.form-control {
-    min-height: 44px;
-  }
-  input.form-control, select.form-control, textarea.form-control {
-    font-size: max(1rem, 1em);
-  }
 }
 

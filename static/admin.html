@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>培训信息录入系统 - 管理后台</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=1.0.7">
+  <link rel="stylesheet" href="/static/css/style.css?v=1.0.9">
   <link rel="stylesheet" href="/static/css/mobile-app.css?v=1.1.0">
-  <link rel="stylesheet" href="/static/admin-mobile-live.css?v=1.0.6">
+  <link rel="stylesheet" href="/static/admin-mobile-live.css?v=1.0.7">
   <style>
     /* 详情弹窗多附件管理 */
     .detail-att-list {
@@ -89,17 +89,17 @@
       background: rgba(239, 68, 68, 0.12);
     }
 
-    /* 员工安全培训档案弹窗（原生 top-layer <dialog>） */
+    /* 员工安全培训档案弹窗（原生 top-layer <dialog>，贴合暗色玻璃主题） */
     dialog.archive-dialog {
-      width: min(940px, calc(100vw - 24px));
+      width: min(820px, calc(100vw - 20px));
       max-height: 90dvh;
       margin: auto;
       padding: 0;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      background: #f8fafc;
-      color: #1e293b;
-      box-shadow: 0 24px 60px rgba(2, 6, 23, 0.55);
+      border: 1px solid var(--glass-border);
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.98);
+      color: var(--text-main);
+      box-shadow: 0 24px 60px rgba(2, 6, 23, 0.65);
       overflow: hidden;
       overscroll-behavior: contain;
       opacity: 0;
@@ -170,18 +170,20 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
-      padding: 12px 18px;
-      background: #1f5c4e;
-      color: #ffffff;
+      gap: 10px;
+      padding: 12px 16px;
+      background: rgba(30, 41, 59, 0.95);
+      border-bottom: 1px solid var(--glass-border);
+      color: var(--text-main);
       flex-shrink: 0;
       flex-wrap: wrap;
     }
     .archive-dialog-bar h3 {
       margin: 0;
-      font-size: 1.05rem;
-      color: #ffffff;
-      -webkit-text-fill-color: #ffffff;
+      font-size: 1rem;
+      color: var(--text-main);
+      background: none;
+      -webkit-text-fill-color: currentColor;
     }
     .archive-dialog-actions {
       display: flex;
@@ -190,33 +192,30 @@
       flex-wrap: wrap;
     }
     .archive-dialog-body {
-      padding: 18px;
+      padding: 14px 16px;
       overflow-y: auto;
-      background: #eef2f6;
+      background: transparent;
       flex: 1;
     }
     .archive-sheet {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      padding: 20px;
-      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
-      color: #1e293b;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      color: var(--text-main);
     }
     .archive-sheet-header {
-      border-bottom: 2px solid #1f5c4e;
+      border-bottom: 1px solid var(--glass-border);
       padding-bottom: 10px;
-      margin-bottom: 14px;
       display: flex;
       justify-content: space-between;
       align-items: flex-end;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .archive-sheet-title {
-      font-size: 1.25rem;
+      font-size: 1.05rem;
       font-weight: 700;
-      color: #1f5c4e;
+      color: #f8fafc;
       margin: 0;
     }
     .archive-meta-pills {
@@ -225,25 +224,38 @@
       flex-wrap: wrap;
       align-items: center;
       font-size: 0.8rem;
-      color: #475569;
+      color: var(--text-muted);
     }
     .archive-status-tag {
       padding: 2px 9px;
       border-radius: 999px;
       font-weight: 700;
-      font-size: 0.78rem;
+      font-size: 0.76rem;
     }
-    .archive-status-tag.done { background: #dcfce7; color: #15803d; }
-    .archive-status-tag.wait { background: #fef3c7; color: #b45309; }
-    .archive-status-tag.none { background: #fee2e2; color: #dc2626; }
+    .archive-status-tag.done {
+      background: rgba(16, 185, 129, 0.16);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .archive-status-tag.wait {
+      background: rgba(245, 158, 11, 0.16);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+    .archive-status-tag.none {
+      background: rgba(239, 68, 68, 0.16);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+    }
     .archive-sec-title {
-      background: #edf4f1;
-      color: #1f5c4e;
-      border-left: 4px solid #1f5c4e;
+      background: rgba(99, 102, 241, 0.12);
+      color: #e2e8f0;
+      border-left: 3px solid #6366f1;
+      border-radius: 0 6px 6px 0;
       padding: 6px 10px;
-      font-weight: 700;
-      font-size: 0.92rem;
-      margin: 16px 0 10px;
+      font-weight: 600;
+      font-size: 0.88rem;
+      margin: 0;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -252,29 +264,38 @@
     }
     .archive-basic-layout {
       display: grid;
-      grid-template-columns: 1fr 220px;
-      gap: 14px;
+      grid-template-columns: 1fr 200px;
+      gap: 12px;
       align-items: start;
     }
-    .archive-kv-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.84rem;
+    .archive-kv-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
     }
-    .archive-kv-table th,
-    .archive-kv-table td {
-      border: 1px solid #cbd5e1;
-      padding: 6px 8px;
-      text-align: left;
-      vertical-align: middle;
-      white-space: normal;
+    .archive-kv-item {
+      padding: 8px 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      min-width: 0;
+    }
+    .archive-kv-item.wide {
+      grid-column: 1 / -1;
+    }
+    .archive-kv-label {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+    .archive-kv-val {
+      display: block;
+      font-size: 0.86rem;
+      color: var(--text-main);
+      font-weight: 500;
       word-break: break-word;
-    }
-    .archive-kv-table th {
-      background: #f1f5f9;
-      color: #334155;
-      width: 92px;
-      font-weight: 600;
+      line-height: 1.4;
     }
     .archive-photo-box {
       display: grid;
@@ -282,77 +303,117 @@
       gap: 8px;
     }
     .archive-photo-card {
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
       padding: 6px;
       text-align: center;
-      background: #f8fafc;
+      background: rgba(255, 255, 255, 0.04);
     }
     .archive-photo-card img {
       width: 100%;
-      height: 112px;
+      height: 100px;
       object-fit: contain;
       cursor: pointer;
       display: block;
+      border-radius: 4px;
     }
     .archive-photo-card span {
       display: block;
       margin-top: 4px;
       font-size: 0.72rem;
-      color: #64748b;
+      color: var(--text-muted);
     }
     .archive-sig-box {
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      background: #ffffff;
-      padding: 10px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      padding: 10px 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 12px;
       flex-wrap: wrap;
-      margin-top: 10px;
+    }
+    .archive-sig-frame {
+      background: #ffffff;
+      border-radius: 8px;
+      padding: 6px 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
     .archive-sig-img {
-      max-height: 76px;
-      max-width: 240px;
-      border-bottom: 1px dashed #94a3b8;
+      max-height: 68px;
+      max-width: 220px;
+      display: block;
       cursor: pointer;
-      background: #ffffff;
     }
-    .archive-table-wrap {
-      overflow-x: auto;
-      max-width: 100%;
-      border: 1px solid #cbd5e1;
+    .archive-att-btn {
+      padding: 5px 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
       border-radius: 6px;
-      margin-top: 8px;
+      font-size: 0.8rem;
+      cursor: pointer;
     }
-    .archive-answer-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.82rem;
+    .archive-answer-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
-    .archive-answer-table th,
-    .archive-answer-table td {
-      border-bottom: 1px solid #e2e8f0;
-      padding: 7px 9px;
-      text-align: left;
-      white-space: normal;
+    .archive-answer-card {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 10px 12px;
     }
-    .archive-answer-table th {
-      background: #edf4f1;
-      color: #1f5c4e;
+    .archive-answer-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .archive-q-badge {
+      display: inline-flex;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
       font-weight: 700;
+      color: #fff;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .archive-q-badge.ok { background: #10b981; }
+    .archive-q-badge.err { background: #ef4444; }
+    .archive-q-text {
+      font-size: 0.85rem;
+      color: var(--text-main);
+      line-height: 1.45;
+      margin: 0;
+      word-break: break-word;
+    }
+    .archive-answer-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 6px;
+      padding-left: 30px;
+      font-size: 0.78rem;
+      color: var(--text-muted);
     }
     .archive-conclusion {
-      margin-top: 14px;
       padding: 10px 12px;
-      border-radius: 6px;
-      background: #edf4f1;
-      border: 1px solid #1f5c4e;
-      color: #1f5c4e;
+      border-radius: 8px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
       font-weight: 600;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
+      line-height: 1.4;
     }
     @media (max-width: 720px) {
       .archive-basic-layout {
@@ -360,9 +421,6 @@
       }
       .archive-dialog-body {
         padding: 12px;
-      }
-      .archive-sheet {
-        padding: 14px;
       }
     }
 
@@ -1152,7 +1210,7 @@
           <svg style="width:16px;height:16px;margin-right:6px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><polyline points="9 11 12 14 22 4"></polyline><polyline points="21 12 21 21 3 21 3 3 12 3"></polyline></svg>
           门禁下载 (CSV+照片)
         </button>
-        <button class="btn btn-secondary" id="btn-export-archives" onclick="exportData('archives')" style="margin-left: 8px; background: #0f766e; border-color: #0f766e; color: #fff;">
+        <button class="btn btn-secondary" id="btn-export-archives" onclick="exportData('archives')" style="margin-left: 8px;">
           下载员工档案 (PDF)
         </button>
         <button class="btn btn-success" id="btn-export-restore" onclick="exportRestoreData()" style="margin-left: 8px; display: none; background: #818cf8; border-color: #818cf8;">
@@ -1826,8 +1884,8 @@
     <div class="archive-dialog-bar">
       <h3 id="archive-modal-title">员工安全教育培训档案</h3>
       <div class="archive-dialog-actions">
-        <button type="button" class="btn btn-success" id="archive-export-pdf-btn" style="width:auto; margin:0; padding:6px 12px; font-size:0.84rem;" onclick="exportCurrentEmployeeArchivePdf()">导出 PDF 档案</button>
-        <button type="button" class="btn btn-secondary" style="width:auto; margin:0; padding:6px 12px; font-size:0.84rem; background:rgba(255,255,255,0.16); color:#fff; border-color:rgba(255,255,255,0.35);" onclick="closeEmployeeArchiveModal()">关闭</button>
+        <button type="button" class="btn btn-primary" id="archive-export-pdf-btn" style="width:auto; margin:0; padding:6px 12px; font-size:0.82rem; background:#10b981; border-color:#10b981;" onclick="exportCurrentEmployeeArchivePdf()">导出 PDF</button>
+        <button type="button" class="btn btn-secondary" style="width:auto; margin:0; padding:6px 12px; font-size:0.82rem;" onclick="closeEmployeeArchiveModal()">关闭</button>
       </div>
     </div>
     <div id="archive-modal-body" class="archive-dialog-body"></div>
@@ -2877,10 +2935,10 @@
             <div style="display: flex; flex-direction: column; gap: 4px; align-items: center;">
               <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center;">
                 <button class="btn btn-primary" style="padding: 4px 8px; font-size: 0.8rem; width: auto; background: #6366f1; border-color: #6366f1;" onclick="openRecordDetail(${r.id})">详情</button>
-                <button class="btn btn-primary" style="padding: 4px 8px; font-size: 0.8rem; width: auto; background: #0f766e; border-color: #0f766e;" onclick="openEmployeeArchive(${r.id})">档案</button>
+                <button class="btn btn-secondary" style="padding: 4px 8px; font-size: 0.8rem; width: auto;" onclick="openEmployeeArchive(${r.id})">档案</button>
               </div>
               <button class="btn btn-danger" style="padding: 4px 8px; font-size: 0.8rem; width: auto; margin-left: 0;" onclick="deleteRecord(${r.id})">删除</button>
-              ${Number(r.is_exam_passed) === 1 ? (Number(r.is_exam_signed) === 1 ? '<span class="btn" style="padding: 4px 8px; font-size: 0.78rem; width: auto; background: #059669; border-color: #059669; color: #fff; cursor: default;">已合格·已签字</span>' : '<span class="btn" style="padding: 4px 8px; font-size: 0.78rem; width: auto; background: #d97706; border-color: #d97706; color: #fff; cursor: default;">合格·待签字</span>') : ''}
+              ${Number(r.is_exam_passed) === 1 ? `<span class="btn" style="padding: 4px 8px; font-size: 0.8rem; width: auto; background: #dc2626; border-color: #dc2626; color: #fff; cursor: default;">${Number(r.is_exam_signed) === 1 ? '已签字' : '合格'}</span>` : ''}
             </div>
           </td>
         `;
@@ -3780,7 +3838,7 @@
       currentArchiveData = null;
       if (exportBtn) exportBtn.disabled = true;
 
-      bodyEl.innerHTML = '<div class="archive-sheet" style="text-align:center; padding:42px 20px; color:#475569;">正在生成电子档案视图…</div>';
+      bodyEl.innerHTML = '<div class="archive-sheet" style="text-align:center; padding:42px 20px; color:var(--text-muted);">正在生成电子档案视图…</div>';
       if (!dialogEl.open) dialogEl.showModal();
 
       try {
@@ -3796,7 +3854,7 @@
         if (exportBtn) exportBtn.disabled = false;
         renderEmployeeArchiveModal(result.data);
       } catch (err) {
-        bodyEl.innerHTML = '<div class="archive-sheet" style="text-align:center; padding:36px 20px; color:#dc2626;">' + escapeHtml(err.message || '加载失败') + '</div>';
+        bodyEl.innerHTML = '<div class="archive-sheet" style="text-align:center; padding:36px 20px; color:#f87171;">' + escapeHtml(err.message || '加载失败') + '</div>';
       }
     }
 
@@ -3849,7 +3907,7 @@
 
       let examSwitchHtml = '';
       if (history.length > 1) {
-        examSwitchHtml = '<label style="font-size:0.78rem; color:#1f5c4e; font-weight:500;">切换考核记录：<select style="padding:3px 6px; border:1px solid #94a3b8; border-radius:4px; background:#fff; color:#1e293b;" onchange="switchArchiveExamAttempt(' + Number(data.record_id) + ', this.value)">' +
+        examSwitchHtml = '<label style="font-size:0.78rem; color:var(--text-muted); font-weight:500;">切换考核记录：<select style="padding:3px 6px; border:1px solid rgba(255,255,255,0.2); border-radius:4px; background:#1e293b; color:#f8fafc;" onchange="switchArchiveExamAttempt(' + Number(data.record_id) + ', this.value)">' +
           history.map(function(h, idx) {
             const selected = exam && Number(exam.id) === Number(h.id) ? 'selected' : '';
             const label = '第' + (history.length - idx) + '次 · ' + h.exam_type + ' · ' + h.score + '分' + (h.is_signed ? ' (已签字)' : (h.is_passed ? ' (待签字)' : ' (未通过)'));
@@ -3857,48 +3915,48 @@
           }).join('') + '</select></label>';
       }
 
-      let examSectionHtml = '<div style="padding:14px; border:1px dashed #cbd5e1; border-radius:6px; color:#64748b; text-align:center;">该员工尚未参加在线安全教育培训考核。</div>';
+      let examSectionHtml = '<div style="padding:14px; border:1px dashed rgba(255,255,255,0.12); border-radius:8px; color:var(--text-muted); text-align:center;">该员工尚未参加在线安全教育培训考核。</div>';
       if (exam) {
         const sigUrl = exam.signature_url ? withAuthMediaToken(exam.signature_url) : '';
         const details = Array.isArray(exam.details) ? exam.details : [];
         examSectionHtml =
-          '<table class="archive-kv-table">' +
-            '<tr><th>考核科目</th><td>' + escapeHtml(exam.exam_type || '—') + '</td><th>考核得分</th><td><strong style="color:' + (exam.is_passed ? '#15803d' : '#dc2626') + ';">' + Number(exam.score) + ' 分</strong>（' + escapeHtml(exam.exam_status) + '）</td></tr>' +
-            '<tr><th>考核时间</th><td>' + escapeHtml(exam.time_range || exam.created_at || '—') + '</td><th>答题用时</th><td>' + escapeHtml(exam.duration || '—') + '（正确 ' + Number(exam.correct_count) + ' / ' + Number(exam.total_count) + ' 题）</td></tr>' +
-            '<tr><th>签字状态</th><td><strong style="color:' + (exam.is_signed ? '#15803d' : '#b45309') + ';">' + escapeHtml(exam.sign_status) + '</strong></td><th>签字时间</th><td>' + escapeHtml(exam.signed_at || '—') + '</td></tr>' +
-          '</table>' +
+          '<div class="archive-kv-grid">' +
+            '<div class="archive-kv-item wide"><span class="archive-kv-label">考核科目</span><span class="archive-kv-val">' + escapeHtml(exam.exam_type || '—') + '</span></div>' +
+            '<div class="archive-kv-item"><span class="archive-kv-label">考核得分</span><span class="archive-kv-val"><strong style="color:' + (exam.is_passed ? '#34d399' : '#f87171') + ';">' + Number(exam.score) + ' 分</strong>（' + escapeHtml(exam.exam_status) + '）</span></div>' +
+            '<div class="archive-kv-item"><span class="archive-kv-label">签字状态</span><span class="archive-kv-val"><strong style="color:' + (exam.is_signed ? '#34d399' : '#fbbf24') + ';">' + escapeHtml(exam.sign_status) + '</strong></span></div>' +
+            '<div class="archive-kv-item wide"><span class="archive-kv-label">签字时间</span><span class="archive-kv-val">' + escapeHtml(exam.signed_at || '—') + '</span></div>' +
+          '</div>' +
           '<div class="archive-sig-box">' +
-            '<div><div style="font-weight:700; color:#1e293b; font-size:0.86rem;">本人考核确认签字</div><div style="font-size:0.76rem; color:#64748b; margin-top:3px;">考核合格（90分及以上）后本人手写确认</div></div>' +
-            (sigUrl ? '<img src="' + escapeHtml(sigUrl) + '" alt="本人手写签字" class="archive-sig-img" onclick="openArchiveImageDialog(this.src, \'本人手写签字\')">' : '<span style="color:#b45309; font-weight:600; font-size:0.84rem;">' + (exam.is_passed ? '合格待签字确认' : '未达到合格签字线') + '</span>') +
+            '<div><div style="font-weight:600; color:var(--text-main); font-size:0.86rem;">本人考核确认签字</div><div style="font-size:0.74rem; color:var(--text-muted); margin-top:3px;">考核合格（90分及以上）后本人手写确认</div></div>' +
+            (sigUrl ? '<div class="archive-sig-frame"><img src="' + escapeHtml(sigUrl) + '" alt="本人手写签字" class="archive-sig-img" onclick="openArchiveImageDialog(this.src, \'本人手写签字\')"></div>' : '<span style="color:#fbbf24; font-weight:600; font-size:0.82rem;">' + (exam.is_passed ? '合格待签字确认' : '未达到合格签字线') + '</span>') +
           '</div>';
 
         if (details.length > 0) {
           examSectionHtml +=
-            '<div class="archive-table-wrap" role="region" tabindex="0" aria-label="考核答卷明细">' +
-              '<table class="archive-answer-table">' +
-                '<thead><tr><th style="width:48px;">序号</th><th>题目</th><th style="width:68px;">作答</th><th style="width:68px;">标准</th><th style="width:72px;">结果</th></tr></thead>' +
-                '<tbody>' +
-                  details.map(function(item, i) {
-                    const ok = Number(item.is_correct) === 1;
-                    return '<tr>' +
-                      '<td>' + (i + 1) + '</td>' +
-                      '<td>' + escapeHtml(item.question || '') + '</td>' +
-                      '<td style="color:' + (ok ? '#15803d' : '#dc2626') + '; font-weight:600;">' + escapeHtml(item.user_answer || '未答') + '</td>' +
-                      '<td>' + escapeHtml(item.correct_answer || '') + '</td>' +
-                      '<td style="color:' + (ok ? '#15803d' : '#dc2626') + '; font-weight:600;">' + (ok ? '正确' : '错误') + '</td>' +
-                    '</tr>';
-                  }).join('') +
-                '</tbody>' +
-              '</table>' +
+            '<div class="archive-answer-list" aria-label="考核答卷明细">' +
+              details.map(function(item, i) {
+                const ok = Number(item.is_correct) === 1;
+                return '<div class="archive-answer-card">' +
+                  '<div class="archive-answer-top">' +
+                    '<span class="archive-q-badge ' + (ok ? 'ok' : 'err') + '">' + (i + 1) + '</span>' +
+                    '<p class="archive-q-text">' + escapeHtml(item.question || '') + '</p>' +
+                  '</div>' +
+                  '<div class="archive-answer-meta">' +
+                    '<span>作答：<strong style="color:' + (ok ? '#34d399' : '#f87171') + ';">' + escapeHtml(item.user_answer || '未答') + '</strong></span>' +
+                    '<span>标准：<strong style="color:#34d399;">' + escapeHtml(item.correct_answer || '') + '</strong></span>' +
+                    '<span style="color:' + (ok ? '#34d399' : '#f87171') + '; font-weight:600;">' + (ok ? '正确' : '错误') + '</span>' +
+                  '</div>' +
+                '</div>';
+              }).join('') +
             '</div>';
         }
       }
 
-      let attSectionHtml = '<div style="font-size:0.82rem; color:#64748b; padding:6px 2px;">无补充附件</div>';
+      let attSectionHtml = '<div style="font-size:0.82rem; color:var(--text-muted); padding:2px 0;">无补充附件</div>';
       if (atts.length > 0) {
         attSectionHtml = '<div style="display:flex; flex-wrap:wrap; gap:8px;">' +
           atts.map(function(att, idx) {
-            return '<button type="button" class="archive-att-btn" data-att-idx="' + idx + '" style="padding:5px 10px; border:1px solid #cbd5e1; background:#f8fafc; color:#1e293b; border-radius:6px; font-size:0.8rem; cursor:pointer;">' +
+            return '<button type="button" class="archive-att-btn" data-att-idx="' + idx + '">' +
               (att.is_image ? '🖼️ ' : '📄 ') + escapeHtml(att.name || '附件') +
             '</button>';
           }).join('') +
@@ -3908,24 +3966,30 @@
       bodyEl.innerHTML =
         '<div class="archive-sheet">' +
           '<div class="archive-sheet-header">' +
-            '<div><h4 class="archive-sheet-title">安全教育培训档案（单次考核）</h4><div style="font-size:0.78rem; color:#64748b; margin-top:4px;">存档日期：' + escapeHtml(data.generated_at || '') + '</div></div>' +
-            '<div class="archive-meta-pills"><span>档案编号：<strong>' + escapeHtml(data.archive_no || '') + '</strong></span><span class="archive-status-tag ' + statusCls + '">' + escapeHtml(data.archive_status || '未完成') + '</span></div>' +
+            '<div><h4 class="archive-sheet-title">安全教育培训档案（单次考核）</h4><div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">存档日期：' + escapeHtml(data.generated_at || '') + '</div></div>' +
+            '<div class="archive-meta-pills"><span>档案编号：<strong style="color:var(--text-main);">' + escapeHtml(data.archive_no || '') + '</strong></span><span class="archive-status-tag ' + statusCls + '">' + escapeHtml(data.archive_status || '未完成') + '</span></div>' +
           '</div>' +
           '<div class="archive-sec-title"><span>一、员工基本信息</span></div>' +
           '<div class="archive-basic-layout">' +
-            '<table class="archive-kv-table">' +
-              '<tr><th>姓名</th><td><strong>' + escapeHtml(basic.name) + '</strong></td><th>性别 / 年龄</th><td>' + escapeHtml(basic.gender) + ' / ' + escapeHtml(basic.age) + '岁</td></tr>' +
-              '<tr><th>民族</th><td>' + escapeHtml(basic.nation) + '</td><th>学历</th><td>' + escapeHtml(basic.education) + '</td></tr>' +
-              '<tr><th>身份证号</th><td colspan="3" style="font-family:monospace;">' + escapeHtml(basic.id_card) + '</td></tr>' +
-              '<tr><th>工作单位</th><td>' + escapeHtml(basic.company) + '</td><th>岗位/工种</th><td>' + escapeHtml(basic.job) + '</td></tr>' +
-              '<tr><th>联系电话</th><td>' + escapeHtml(basic.phone) + '</td><th>授权区域</th><td>' + escapeHtml(basic.region_auth) + '</td></tr>' +
-              '<tr><th>特种作业</th><td>' + escapeHtml(basic.special_work) + '</td><th>建档时间</th><td>' + escapeHtml(basic.created_at) + '</td></tr>' +
-              '<tr><th>常住地址</th><td colspan="3">' + escapeHtml(basic.address) + '</td></tr>' +
-              '<tr><th>录入人</th><td>' + escapeHtml(basic.recorder_name) + '</td><th>备注</th><td>' + escapeHtml(basic.remark) + '</td></tr>' +
-            '</table>' +
+            '<div class="archive-kv-grid">' +
+              '<div class="archive-kv-item"><span class="archive-kv-label">姓名</span><span class="archive-kv-val"><strong>' + escapeHtml(basic.name) + '</strong></span></div>' +
+              '<div class="archive-kv-item"><span class="archive-kv-label">性别 / 年龄</span><span class="archive-kv-val">' + escapeHtml(basic.gender) + ' / ' + escapeHtml(basic.age) + '岁</span></div>' +
+              '<div class="archive-kv-item"><span class="archive-kv-label">民族</span><span class="archive-kv-val">' + escapeHtml(basic.nation) + '</span></div>' +
+              '<div class="archive-kv-item"><span class="archive-kv-label">学历</span><span class="archive-kv-val">' + escapeHtml(basic.education) + '</span></div>' +
+              '<div class="archive-kv-item wide"><span class="archive-kv-label">身份证号</span><span class="archive-kv-val" style="font-family:monospace;">' + escapeHtml(basic.id_card) + '</span></div>' +
+              '<div class="archive-kv-item wide"><span class="archive-kv-label">工作单位</span><span class="archive-kv-val">' + escapeHtml(basic.company) + '</span></div>' +
+              '<div class="archive-kv-item"><span class="archive-kv-label">岗位/工种</span><span class="archive-kv-val">' + escapeHtml(basic.job) + '</span></div>' +
+              '<div class="archive-kv-item"><span class="archive-kv-label">联系电话</span><span class="archive-kv-val">' + escapeHtml(basic.phone) + '</span></div>' +
+              '<div class="archive-kv-item"><span class="archive-kv-label">授权区域</span><span class="archive-kv-val">' + escapeHtml(basic.region_auth) + '</span></div>' +
+              '<div class="archive-kv-item"><span class="archive-kv-label">特种作业</span><span class="archive-kv-val">' + escapeHtml(basic.special_work) + '</span></div>' +
+              '<div class="archive-kv-item wide"><span class="archive-kv-label">建档时间</span><span class="archive-kv-val">' + escapeHtml(basic.created_at) + '</span></div>' +
+              '<div class="archive-kv-item wide"><span class="archive-kv-label">常住地址</span><span class="archive-kv-val">' + escapeHtml(basic.address) + '</span></div>' +
+              '<div class="archive-kv-item wide"><span class="archive-kv-label">录入人</span><span class="archive-kv-val">' + escapeHtml(basic.recorder_name) + '</span></div>' +
+              '<div class="archive-kv-item wide"><span class="archive-kv-label">备注</span><span class="archive-kv-val">' + escapeHtml(basic.remark) + '</span></div>' +
+            '</div>' +
             '<div class="archive-photo-box">' +
-              '<div class="archive-photo-card">' + (photoUrl ? '<img src="' + escapeHtml(photoUrl) + '" alt="现场照片" onclick="openArchiveImageDialog(this.src, \'现场照片\')">' : '<div style="height:112px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:0.75rem;">无现场照</div>') + '<span>现场照片</span></div>' +
-              '<div class="archive-photo-card">' + (idcardUrl ? '<img src="' + escapeHtml(idcardUrl) + '" alt="身份证照片" onclick="openArchiveImageDialog(this.src, \'身份证照片\')">' : '<div style="height:112px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:0.75rem;">无身份证照</div>') + '<span>身份证照片</span></div>' +
+              '<div class="archive-photo-card">' + (photoUrl ? '<img src="' + escapeHtml(photoUrl) + '" alt="现场照片" onclick="openArchiveImageDialog(this.src, \'现场照片\')">' : '<div style="height:100px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.75rem;">无现场照</div>') + '<span>现场照片</span></div>' +
+              '<div class="archive-photo-card">' + (idcardUrl ? '<img src="' + escapeHtml(idcardUrl) + '" alt="身份证照片" onclick="openArchiveImageDialog(this.src, \'身份证照片\')">' : '<div style="height:100px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.75rem;">无身份证照</div>') + '<span>身份证照片</span></div>' +
             '</div>' +
           '</div>' +
           '<div class="archive-sec-title"><span>二、备注与补充附件（' + atts.length + ' 个）</span></div>' +
@@ -6199,7 +6263,7 @@
     <button class="app-tab" type="button" data-tab="config" aria-selected="false" onclick="switchAdminTab('config'); setMobileTab('config')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.1 2.1-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56v.1h-3v-.1A1.7 1.7 0 0 0 10.7 18.6a1.7 1.7 0 0 0-1.88.34l-.06.06-2.1-2.1.06-.06A1.7 1.7 0 0 0 7.06 15 1.7 1.7 0 0 0 5.5 14H5.4v-3h.1A1.7 1.7 0 0 0 7.06 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.1-2.1.06.06A1.7 1.7 0 0 0 10.7 6.36a1.7 1.7 0 0 0 1.03-1.56V4.7h3v.1a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.1 2.1-.06.06A1.7 1.7 0 0 0 19.4 10a1.7 1.7 0 0 0 1.56 1h.1v3h-.1A1.7 1.7 0 0 0 19.4 15Z"></path></svg><span class="app-tab-label">设置</span></button>
   </nav>
   <section id="mobile-admin-live" aria-label="培训管理移动端"></section>
-  <script src="/static/admin-mobile-live.js?v=1.0.17"></script>
+  <script src="/static/admin-mobile-live.js?v=1.0.18"></script>
 
 </body>
 </html>
