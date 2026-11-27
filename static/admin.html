@@ -4,10 +4,368 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>培训信息录入系统 - 管理后台</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=1.0.6">
+  <link rel="stylesheet" href="/static/css/style.css?v=1.0.7">
   <link rel="stylesheet" href="/static/css/mobile-app.css?v=1.1.0">
-  <link rel="stylesheet" href="/static/admin-mobile-live.css?v=1.0.5">
+  <link rel="stylesheet" href="/static/admin-mobile-live.css?v=1.0.6">
   <style>
+    /* 详情弹窗多附件管理 */
+    .detail-att-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .detail-att-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      min-width: 0;
+    }
+    .detail-att-chip.is-deleted {
+      opacity: 0.45;
+      border-style: dashed;
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+    .detail-att-chip.is-deleted .detail-att-name {
+      text-decoration: line-through;
+    }
+    .detail-att-thumb {
+      width: 34px;
+      height: 34px;
+      border-radius: 6px;
+      object-fit: cover;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .detail-att-doc {
+      width: 34px;
+      height: 34px;
+      border-radius: 6px;
+      background: rgba(99, 102, 241, 0.2);
+      border: 1px solid rgba(99, 102, 241, 0.35);
+      color: #c7d2fe;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.66rem;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .detail-att-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .detail-att-name {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--text-main);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .detail-att-sub {
+      display: block;
+      font-size: 0.68rem;
+      color: var(--text-muted);
+    }
+    .detail-att-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text-main);
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 0.72rem;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .detail-att-btn.danger {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.4);
+      background: rgba(239, 68, 68, 0.12);
+    }
+
+    /* 员工安全培训档案弹窗（原生 top-layer <dialog>） */
+    dialog.archive-dialog {
+      width: min(940px, calc(100vw - 24px));
+      max-height: 90dvh;
+      margin: auto;
+      padding: 0;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      background: #f8fafc;
+      color: #1e293b;
+      box-shadow: 0 24px 60px rgba(2, 6, 23, 0.55);
+      overflow: hidden;
+      overscroll-behavior: contain;
+      opacity: 0;
+      transform: translateY(10px) scale(0.985);
+      transition:
+        opacity 220ms ease,
+        transform 220ms ease,
+        display 220ms allow-discrete,
+        overlay 220ms allow-discrete;
+      transition-behavior: allow-discrete;
+    }
+    dialog.archive-dialog[open] {
+      display: flex;
+      flex-direction: column;
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    @starting-style {
+      dialog.archive-dialog[open] {
+        opacity: 0;
+        transform: translateY(10px) scale(0.985);
+      }
+    }
+    dialog.archive-dialog::backdrop {
+      background: rgba(2, 6, 23, 0.74);
+      backdrop-filter: blur(4px);
+      overscroll-behavior: contain;
+      overflow: hidden;
+      opacity: 0;
+      transition:
+        opacity 220ms ease,
+        display 220ms allow-discrete,
+        overlay 220ms allow-discrete;
+      transition-behavior: allow-discrete;
+    }
+    dialog.archive-dialog[open]::backdrop {
+      opacity: 1;
+    }
+    @starting-style {
+      dialog.archive-dialog[open]::backdrop {
+        opacity: 0;
+      }
+    }
+    dialog.archive-image-dialog {
+      width: min(760px, calc(100vw - 24px));
+      max-height: 90dvh;
+      margin: auto;
+      padding: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.96);
+      color: #f8fafc;
+      overscroll-behavior: contain;
+      overflow: auto;
+    }
+    dialog.archive-image-dialog::backdrop {
+      background: rgba(2, 6, 23, 0.84);
+      overscroll-behavior: contain;
+      overflow: hidden;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      dialog.archive-dialog,
+      dialog.archive-dialog::backdrop {
+        transition-duration: 0.01ms !important;
+      }
+    }
+    .archive-dialog-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 18px;
+      background: #1f5c4e;
+      color: #ffffff;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .archive-dialog-bar h3 {
+      margin: 0;
+      font-size: 1.05rem;
+      color: #ffffff;
+      -webkit-text-fill-color: #ffffff;
+    }
+    .archive-dialog-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .archive-dialog-body {
+      padding: 18px;
+      overflow-y: auto;
+      background: #eef2f6;
+      flex: 1;
+    }
+    .archive-sheet {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 20px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+      color: #1e293b;
+    }
+    .archive-sheet-header {
+      border-bottom: 2px solid #1f5c4e;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .archive-sheet-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #1f5c4e;
+      margin: 0;
+    }
+    .archive-meta-pills {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      font-size: 0.8rem;
+      color: #475569;
+    }
+    .archive-status-tag {
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.78rem;
+    }
+    .archive-status-tag.done { background: #dcfce7; color: #15803d; }
+    .archive-status-tag.wait { background: #fef3c7; color: #b45309; }
+    .archive-status-tag.none { background: #fee2e2; color: #dc2626; }
+    .archive-sec-title {
+      background: #edf4f1;
+      color: #1f5c4e;
+      border-left: 4px solid #1f5c4e;
+      padding: 6px 10px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      margin: 16px 0 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .archive-basic-layout {
+      display: grid;
+      grid-template-columns: 1fr 220px;
+      gap: 14px;
+      align-items: start;
+    }
+    .archive-kv-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+    .archive-kv-table th,
+    .archive-kv-table td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: middle;
+      white-space: normal;
+      word-break: break-word;
+    }
+    .archive-kv-table th {
+      background: #f1f5f9;
+      color: #334155;
+      width: 92px;
+      font-weight: 600;
+    }
+    .archive-photo-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .archive-photo-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 6px;
+      text-align: center;
+      background: #f8fafc;
+    }
+    .archive-photo-card img {
+      width: 100%;
+      height: 112px;
+      object-fit: contain;
+      cursor: pointer;
+      display: block;
+    }
+    .archive-photo-card span {
+      display: block;
+      margin-top: 4px;
+      font-size: 0.72rem;
+      color: #64748b;
+    }
+    .archive-sig-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .archive-sig-img {
+      max-height: 76px;
+      max-width: 240px;
+      border-bottom: 1px dashed #94a3b8;
+      cursor: pointer;
+      background: #ffffff;
+    }
+    .archive-table-wrap {
+      overflow-x: auto;
+      max-width: 100%;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      margin-top: 8px;
+    }
+    .archive-answer-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    .archive-answer-table th,
+    .archive-answer-table td {
+      border-bottom: 1px solid #e2e8f0;
+      padding: 7px 9px;
+      text-align: left;
+      white-space: normal;
+    }
+    .archive-answer-table th {
+      background: #edf4f1;
+      color: #1f5c4e;
+      font-weight: 700;
+    }
+    .archive-conclusion {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 6px;
+      background: #edf4f1;
+      border: 1px solid #1f5c4e;
+      color: #1f5c4e;
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+    @media (max-width: 720px) {
+      .archive-basic-layout {
+        grid-template-columns: 1fr;
+      }
+      .archive-dialog-body {
+        padding: 12px;
+      }
+      .archive-sheet {
+        padding: 14px;
+      }
+    }
+
     /* 管理端人员详情在手机端也保持双列，覆盖通用表单的单列移动端规则。 */
     #record-detail-modal .detail-form-grid {
       display: grid !important;
@@ -794,6 +1152,9 @@
           <svg style="width:16px;height:16px;margin-right:6px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><polyline points="9 11 12 14 22 4"></polyline><polyline points="21 12 21 21 3 21 3 3 12 3"></polyline></svg>
           门禁下载 (CSV+照片)
         </button>
+        <button class="btn btn-secondary" id="btn-export-archives" onclick="exportData('archives')" style="margin-left: 8px; background: #0f766e; border-color: #0f766e; color: #fff;">
+          下载员工档案 (PDF)
+        </button>
         <button class="btn btn-success" id="btn-export-restore" onclick="exportRestoreData()" style="margin-left: 8px; display: none; background: #818cf8; border-color: #818cf8;">
           <svg style="width:16px;height:16px;margin-right:6px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><polyline points="9 11 12 14 22 4"></polyline><polyline points="21 12 21 21 3 21 3 3 12 3"></polyline></svg>
           下载门禁恢复 (CSV+照片)
@@ -841,6 +1202,7 @@
             <button type="button" onclick="exportMobileRecords('excel')">下载 Excel</button>
             <button type="button" onclick="exportMobileRecords('csv')">下载 CSV</button>
             <button type="button" onclick="exportMobileRecords('photos')">下载照片包</button>
+            <button type="button" onclick="exportMobileRecords('archives')">下载员工档案 (PDF)</button>
             <button id="mobile-download-special-work" type="button" onclick="exportMobileRecords('special_work')" style="display: none;">下载特殊工种证件</button>
             <button id="mobile-download-special-work-register" type="button" onclick="exportMobileRecords('special_work_register')" style="display: none;">下载特殊工种登记表</button>
           </div>
@@ -896,7 +1258,7 @@
         </div>
       </div>
 
-      <div class="table-wrapper">
+      <div class="table-wrapper" role="region" tabindex="0" aria-label="已录入培训人员列表">
         <table id="records-table">
           <thead>
             <tr>
@@ -1063,7 +1425,7 @@
         </div>
       </div>
 
-      <div class="table-wrapper">
+      <div class="table-wrapper" role="region" tabindex="0" aria-label="在线考核记录列表">
         <table>
           <thead>
             <tr>
@@ -1072,6 +1434,7 @@
               <th>考试科目</th>
               <th>得分</th>
               <th>是否通过</th>
+              <th>签字状态</th>
               <th>答题时间</th>
               <th>操作</th>
             </tr>
@@ -1441,7 +1804,12 @@
         <div class="form-group" style="margin-bottom: 20px;">
           <label for="detail-remark" style="font-size: 0.85rem; color: var(--text-muted); display: block; margin-bottom: 4px;">备注</label>
           <textarea id="detail-remark" class="form-control" rows="3" maxlength="1000" placeholder="填写本次培训备注"></textarea>
-          <div id="detail-remark-attachment" style="display:none; align-items:center; gap:8px; flex-wrap:wrap; margin-top:9px; font-size:0.85rem;"></div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:9px;">
+            <input type="file" id="detail-remark-attachment-input" multiple class="visually-hidden" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.wps,.rtf,.md,.zip,.rar,.7z" onchange="handleDetailAttachmentChange(event)">
+            <button type="button" class="btn btn-secondary" style="width:auto; margin:0; padding:6px 12px; font-size:0.82rem;" onclick="document.getElementById('detail-remark-attachment-input').click();">添加备注附件</button>
+            <span id="detail-remark-attachment-summary" style="font-size:0.8rem; color:var(--text-muted);"></span>
+          </div>
+          <div id="detail-remark-attachment" class="detail-att-list" style="display:none;"></div>
         </div>
 
         <div style="display: flex; gap: 10px;">
@@ -1452,6 +1820,26 @@
       </form>
     </div>
   </div>
+
+  <!-- 员工安全培训档案弹窗（原生 top-layer dialog） -->
+  <dialog id="employee-archive-modal" class="archive-dialog" closedby="any" aria-labelledby="archive-modal-title">
+    <div class="archive-dialog-bar">
+      <h3 id="archive-modal-title">员工安全教育培训档案</h3>
+      <div class="archive-dialog-actions">
+        <button type="button" class="btn btn-success" id="archive-export-pdf-btn" style="width:auto; margin:0; padding:6px 12px; font-size:0.84rem;" onclick="exportCurrentEmployeeArchivePdf()">导出 PDF 档案</button>
+        <button type="button" class="btn btn-secondary" style="width:auto; margin:0; padding:6px 12px; font-size:0.84rem; background:rgba(255,255,255,0.16); color:#fff; border-color:rgba(255,255,255,0.35);" onclick="closeEmployeeArchiveModal()">关闭</button>
+      </div>
+    </div>
+    <div id="archive-modal-body" class="archive-dialog-body"></div>
+  </dialog>
+
+  <dialog id="archive-image-dialog" class="archive-image-dialog" closedby="any" aria-label="档案图片放大预览">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <span id="archive-image-caption" style="font-size:0.9rem; font-weight:600;">图片预览</span>
+      <button type="button" class="btn btn-secondary" style="width:auto; margin:0; padding:4px 10px; font-size:0.8rem;" onclick="closeArchiveImageDialog()">关闭</button>
+    </div>
+    <img id="archive-image-el" src="" alt="" style="display:block; max-width:100%; max-height:76dvh; margin:0 auto; object-fit:contain; background:#ffffff; border-radius:6px;">
+  </dialog>
 
   <script>
     function getSessionItem(key) {
@@ -1657,7 +2045,7 @@
       const listContainer = document.getElementById('bell-messages-list');
       const noData = document.getElementById('bell-no-data');
       if (!listContainer) return;
-      listContainer.innerHTML = '';
+      listContainer.replaceChildren();
       
       const pendingExams = examList.filter(x => x.status === 'pending').map(x => ({
         ...x,
@@ -1718,7 +2106,8 @@
             { label: '地址', key: 'address' },
             { label: '岗位', key: 'job' },
             { label: '学历', key: 'education' },
-            { label: '区域', key: 'region_auth' }
+            { label: '区域', key: 'region_auth' },
+            { label: '备注', key: 'remark' }
           ];
           let diffTextList = [];
           fields.forEach(f => {
@@ -1730,6 +2119,12 @@
           });
           if (item.new_photo_path && item.new_photo_path !== item.old_photo_path) {
             diffTextList.push('<span style="color:#818cf8;font-weight:500;">更换了新头像</span>');
+          }
+          if (Array.isArray(item.new_attachments_added) && item.new_attachments_added.length > 0) {
+            diffTextList.push('<span style="color:#38bdf8;font-weight:500;">新增附件: ' + item.new_attachments_added.map(escapeHtml).join('、') + '</span>');
+          }
+          if (Array.isArray(item.removed_attachment_names) && item.removed_attachment_names.length > 0) {
+            diffTextList.push('<span style="color:#fca5a5;font-weight:500;">删除附件: ' + item.removed_attachment_names.map(escapeHtml).join('、') + '</span>');
           }
           const diffSummary = diffTextList.length > 0 ? diffTextList.join('<br>') : '无信息项变动';
           
@@ -1931,6 +2326,7 @@
 
       var btnExcel = document.getElementById('btn-export-excel');
       var btnGate = document.getElementById('btn-export-gate');
+      var btnArchives = document.getElementById('btn-export-archives');
       var btnRestore = document.getElementById('btn-export-restore');
 
       if (tab === 'records') {
@@ -1938,6 +2334,7 @@
         document.getElementById('admin-content-records').classList.add('active');
         if (btnExcel) btnExcel.style.display = 'inline-flex';
         if (btnGate) btnGate.style.display = 'inline-flex';
+        if (btnArchives) btnArchives.style.display = 'inline-flex';
         if (btnRestore) btnRestore.style.display = 'none';
         loadRecords();
       } else if (tab === 'pending') {
@@ -1945,6 +2342,7 @@
         document.getElementById('admin-content-pending').classList.add('active');
         if (btnExcel) btnExcel.style.display = 'none';
         if (btnGate) btnGate.style.display = 'none';
+        if (btnArchives) btnArchives.style.display = 'none';
         if (btnRestore) btnRestore.style.display = 'none';
         loadPendingUsers();
       } else if (tab === 'restore') {
@@ -1952,6 +2350,7 @@
         document.getElementById('admin-content-restore').classList.add('active');
         if (btnExcel) btnExcel.style.display = 'none';
         if (btnGate) btnGate.style.display = 'none';
+        if (btnArchives) btnArchives.style.display = 'none';
         if (btnRestore) btnRestore.style.display = 'inline-flex';
         loadRestoreRecords();
       } else if (tab === 'exam') {
@@ -1959,6 +2358,7 @@
         document.getElementById('admin-content-exam').classList.add('active');
         if (btnExcel) btnExcel.style.display = 'none';
         if (btnGate) btnGate.style.display = 'none';
+        if (btnArchives) btnArchives.style.display = 'none';
         if (btnRestore) btnRestore.style.display = 'none';
         loadExamRecords();
         loadExamCompanyOptions();
@@ -1968,6 +2368,7 @@
         document.getElementById('admin-content-config').classList.add('active');
         if (btnExcel) btnExcel.style.display = 'none';
         if (btnGate) btnGate.style.display = 'none';
+        if (btnArchives) btnArchives.style.display = 'none';
         if (btnRestore) btnRestore.style.display = 'none';
         loadSystemConfig();
       }
@@ -2016,7 +2417,7 @@
       var noData = document.getElementById('restore-no-data');
       if (!tbody) { console.error('[RESTORE] tbody not found'); return; }
       try {
-        tbody.innerHTML = '';
+        tbody.replaceChildren();
         var mergedMap = new Map();
         selectedRestoreRecordsMap.forEach(function(val, key) { mergedMap.set(key, val); });
         lastFilteredRestoreRecords.forEach(function(r) { mergedMap.set(r.id, r); });
@@ -2264,7 +2665,7 @@
     function renderRecordsCompanyDropdown(filterText) {
       var dropdown = document.getElementById('records-company-dropdown');
       if (!dropdown) return;
-      dropdown.innerHTML = '';
+      dropdown.replaceChildren();
       
       // "全部单位" 选项
       var allItem = document.createElement('div');
@@ -2390,7 +2791,7 @@
       const tbody = document.getElementById('records-tbody');
       const noData = document.getElementById('records-no-data');
       if (!tbody) return;
-      tbody.innerHTML = '';
+      tbody.replaceChildren();
       
       // 仅使用当前筛选出的最新数据渲染，不受之前跨筛选选中记录的影响，只显示当前筛选条件内的全部人员
       const finalRecords = [...lastFilteredRecords];
@@ -2467,17 +2868,19 @@
             </div>
             <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 6px; white-space: normal; word-break: break-all; max-width: none;" title="${escapeHtml(r.address)}">地址: <span style="color: var(--text-main);">${escapeHtml(r.address)}</span></div>
             ${r.remark ? `<div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 6px; white-space: normal; word-break: break-all; max-width: none;">备注: <span style="color: var(--text-main);">${escapeHtml(r.remark)}</span></div>` : ''}
+            ${Number(r.attachment_count) > 0 ? `<div style="margin-top: 4px;"><button type="button" class="badge" style="padding:2px 8px; font-size:0.74rem; background:rgba(56,189,248,0.14); color:#7dd3fc; border:1px solid rgba(56,189,248,0.3); cursor:pointer;" onclick="openRecordDetail(${r.id})">附件 ${Number(r.attachment_count)} 个</button></div>` : ''}
           </td>
           <td>
             <div style="font-size: 0.85rem; color: var(--text-main);">${formatTime(r.created_at)}</div>
           </td>
           <td style="text-align: center;">
             <div style="display: flex; flex-direction: column; gap: 4px; align-items: center;">
-              <div style="display: flex; align-items: center; gap: 4px;">
+              <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center;">
                 <button class="btn btn-primary" style="padding: 4px 8px; font-size: 0.8rem; width: auto; background: #6366f1; border-color: #6366f1;" onclick="openRecordDetail(${r.id})">详情</button>
+                <button class="btn btn-primary" style="padding: 4px 8px; font-size: 0.8rem; width: auto; background: #0f766e; border-color: #0f766e;" onclick="openEmployeeArchive(${r.id})">档案</button>
               </div>
               <button class="btn btn-danger" style="padding: 4px 8px; font-size: 0.8rem; width: auto; margin-left: 0;" onclick="deleteRecord(${r.id})">删除</button>
-              ${Number(r.is_exam_passed) === 1 ? '<span class="btn" style="padding: 4px 8px; font-size: 0.8rem; width: auto; background: #dc2626; border-color: #dc2626; color: #fff; cursor: default;">合格</span>' : ''}
+              ${Number(r.is_exam_passed) === 1 ? (Number(r.is_exam_signed) === 1 ? '<span class="btn" style="padding: 4px 8px; font-size: 0.78rem; width: auto; background: #059669; border-color: #059669; color: #fff; cursor: default;">已合格·已签字</span>' : '<span class="btn" style="padding: 4px 8px; font-size: 0.78rem; width: auto; background: #d97706; border-color: #d97706; color: #fff; cursor: default;">合格·待签字</span>') : ''}
             </div>
           </td>
         `;
@@ -2824,6 +3227,20 @@
       });
     }
 
+    function downloadDirectWithToken(url, filename, shouldRefreshList) {
+      if (/PeixunMobile/i.test(navigator.userAgent)) {
+        const directUrl = url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token || '');
+        const a = document.createElement('a');
+        a.href = directUrl;
+        a.download = filename || '';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return;
+      }
+      return downloadFileWithToken(url, filename, shouldRefreshList);
+    }
+
     // 4. 一键导出/下载数据 (支持跨筛选条件的 selectedRecordsMap)
     function exportData(format) {
       if (selectedRecordsMap.size === 0) {
@@ -2836,6 +3253,9 @@
       if (format === 'excel') {
         const url = '/api/admin/export/excel?ids=' + encodeURIComponent(ids);
         downloadFileWithToken(url, '培训人员信息表.xlsx', false);
+      } else if (format === 'archives') {
+        const archivesUrl = '/api/admin/export/archives?ids=' + encodeURIComponent(ids);
+        downloadDirectWithToken(archivesUrl, '员工安全培训档案汇总.zip', false);
       } else if (format === 'csv') {
         const csvUrl = '/api/admin/export/gate/csv?ids=' + encodeURIComponent(ids);
         downloadFileWithToken(csvUrl, '培训人员导入表.csv', true);
@@ -3029,30 +3449,261 @@
       document.getElementById('record-detail-modal').style.display = 'flex';
     }
 
-    function renderDetailRemarkAttachment(record) {
+    const DETAIL_ATT_MAX_BYTES = 10 * 1024 * 1024;
+    const DETAIL_ATT_MAX_COUNT = 20;
+    const DETAIL_ATT_EXT_SET = new Set([
+      '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp',
+      '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+      '.csv', '.txt', '.wps', '.rtf', '.md', '.zip', '.rar', '.7z'
+    ]);
+    window._detailRecordId = null;
+    window._detailExistingAttachments = [];
+    window._detailPendingAttachments = [];
+    window._detailDeletedAttachmentIds = new Set();
+    window._detailAttObjUrls = [];
+
+    function revokeDetailAttObjectUrls() {
+      (window._detailAttObjUrls || []).forEach(u => {
+        try { URL.revokeObjectURL(u); } catch (e) {}
+      });
+      window._detailAttObjUrls = [];
+    }
+
+    function getAdminAttachmentUrl(recordId, attId, inline) {
+      return '/api/admin/records/' + encodeURIComponent(recordId) + '/attachments/' + encodeURIComponent(attId) +
+        '?token=' + encodeURIComponent(token || '') + (inline ? '&inline=1' : '');
+    }
+
+    function formatAttBytes(bytes) {
+      const s = Number(bytes || 0);
+      if (!s) return '';
+      if (s < 1024) return s + 'B';
+      if (s < 1024 * 1024) return (s / 1024).toFixed(1) + 'KB';
+      return (s / 1024 / 1024).toFixed(2) + 'MB';
+    }
+
+    function isDetailImgExt(name, mime) {
+      const ext = (name || '').split('.').pop().toLowerCase();
+      return (mime && mime.startsWith('image/')) || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].includes(ext);
+    }
+
+    function openAdminAttachment(recordId, attId, filename, isImage) {
+      if (!recordId) return;
+      const ext = (filename || '').split('.').pop().toLowerCase();
+      if (!attId || Number(attId) <= 0) {
+        downloadDirectWithToken('/api/admin/records/' + encodeURIComponent(recordId) + '/remark-attachment', filename || '备注附件', false);
+        return;
+      }
+      if (isImage) {
+        zoomImage(getAdminAttachmentUrl(recordId, attId, true));
+        return;
+      }
+      if (ext === 'pdf') {
+        window.open(getAdminAttachmentUrl(recordId, attId, true), '_blank', 'noopener');
+        return;
+      }
+      downloadDirectWithToken(getAdminAttachmentUrl(recordId, attId, false), filename || '备注附件', false);
+    }
+
+    function handleDetailAttachmentChange(event) {
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      if (!files.length) return;
+      const keptExisting = window._detailExistingAttachments.filter(a => !window._detailDeletedAttachmentIds.has(Number(a.id))).length;
+      for (const file of files) {
+        const dotIdx = file.name.lastIndexOf('.');
+        const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '';
+        if (!DETAIL_ATT_EXT_SET.has(ext)) {
+          showAlert('error', '附件“' + file.name + '”格式不支持');
+          continue;
+        }
+        if (file.size <= 0 || file.size > DETAIL_ATT_MAX_BYTES) {
+          showAlert('error', '附件“' + file.name + '”大小需在 1B ~ 10MB 之间');
+          continue;
+        }
+        const dup = window._detailPendingAttachments.some(f => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified);
+        if (dup) continue;
+        if (keptExisting + window._detailPendingAttachments.length >= DETAIL_ATT_MAX_COUNT) {
+          showAlert('error', '单条记录最多允许保留 ' + DETAIL_ATT_MAX_COUNT + ' 个附件');
+          break;
+        }
+        window._detailPendingAttachments.push(file);
+      }
+      renderDetailRemarkAttachment(null, true);
+    }
+
+    function renderDetailRemarkAttachment(record, keepState) {
       const container = document.getElementById('detail-remark-attachment');
+      const summary = document.getElementById('detail-remark-attachment-summary');
+      const inputEl = document.getElementById('detail-remark-attachment-input');
+      if (!keepState) {
+        if (inputEl) inputEl.value = '';
+        window._detailPendingAttachments = [];
+        window._detailDeletedAttachmentIds = new Set();
+        if (!record || !record.id) {
+          window._detailRecordId = null;
+          window._detailExistingAttachments = [];
+        } else {
+          window._detailRecordId = Number(record.id);
+          if (Array.isArray(record.attachments) && record.attachments.length > 0) {
+            window._detailExistingAttachments = record.attachments.slice();
+          } else if (record.remark_attachment_name) {
+            window._detailExistingAttachments = [{
+              id: 0,
+              name: String(record.remark_attachment_name),
+              size: 0,
+              is_image: isDetailImgExt(String(record.remark_attachment_name), '')
+            }];
+          } else {
+            window._detailExistingAttachments = [];
+          }
+        }
+      }
+
+      revokeDetailAttObjectUrls();
       if (!container) return;
-      const attachmentName = record && record.remark_attachment_name ? String(record.remark_attachment_name) : '';
-      const recordId = record && record.id ? Number(record.id) : 0;
-      container.innerHTML = '';
-      if (!attachmentName || !recordId) {
+      container.replaceChildren();
+
+      const keptCount = window._detailExistingAttachments.filter(a => !window._detailDeletedAttachmentIds.has(Number(a.id))).length;
+      const pendingCount = window._detailPendingAttachments.length;
+      const deletedCount = window._detailDeletedAttachmentIds.size;
+      if (summary) {
+        if (!window._detailRecordId) {
+          summary.textContent = '';
+        } else if (keptCount === 0 && pendingCount === 0 && deletedCount === 0) {
+          summary.textContent = '暂无附件';
+        } else {
+          const parts = [];
+          if (keptCount > 0) parts.push('已有 ' + keptCount + ' 个');
+          if (pendingCount > 0) parts.push('新增待保存 ' + pendingCount + ' 个');
+          if (deletedCount > 0) parts.push('待删除 ' + deletedCount + ' 个');
+          summary.textContent = parts.join(' · ');
+        }
+      }
+
+      if (!window._detailRecordId || (window._detailExistingAttachments.length === 0 && pendingCount === 0)) {
         container.style.display = 'none';
         return;
       }
-      const label = document.createElement('span');
-      label.textContent = '备注附件：' + attachmentName;
-      label.style.cssText = 'color:var(--text-muted); word-break:break-all;';
-      const downloadButton = document.createElement('button');
-      downloadButton.type = 'button';
-      downloadButton.className = 'btn btn-secondary';
-      downloadButton.textContent = '下载附件';
-      downloadButton.style.cssText = 'width:auto; margin:0; padding:6px 11px; font-size:0.8rem; white-space:nowrap;';
-      downloadButton.onclick = function() {
-        downloadFileWithToken('/api/admin/records/' + encodeURIComponent(recordId) + '/remark-attachment', attachmentName, false);
-      };
-      container.appendChild(label);
-      container.appendChild(downloadButton);
-      container.style.display = 'flex';
+
+      window._detailExistingAttachments.forEach(att => {
+        const attId = Number(att.id);
+        const isDeleted = window._detailDeletedAttachmentIds.has(attId);
+        const isImg = Boolean(att.is_image) || isDetailImgExt(att.name, att.mime_type);
+        const chip = document.createElement('div');
+        chip.className = 'detail-att-chip' + (isDeleted ? ' is-deleted' : '');
+
+        if (isImg && attId > 0) {
+          const img = document.createElement('img');
+          img.className = 'detail-att-thumb';
+          img.src = getAdminAttachmentUrl(window._detailRecordId, attId, true);
+          img.alt = att.name || '附件';
+          img.onclick = function() { openAdminAttachment(window._detailRecordId, attId, att.name, true); };
+          chip.appendChild(img);
+        } else {
+          const docBtn = document.createElement('button');
+          docBtn.type = 'button';
+          docBtn.className = 'detail-att-doc';
+          docBtn.textContent = (att.name || '').split('.').pop().toUpperCase().slice(0, 4) || 'FILE';
+          docBtn.title = '查看或下载附件';
+          docBtn.onclick = function() { openAdminAttachment(window._detailRecordId, attId, att.name, isImg); };
+          chip.appendChild(docBtn);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'detail-att-meta';
+        const nm = document.createElement('span');
+        nm.className = 'detail-att-name';
+        nm.textContent = att.name || '附件';
+        nm.title = att.name || '';
+        const sub = document.createElement('span');
+        sub.className = 'detail-att-sub';
+        sub.textContent = (att.size ? formatAttBytes(att.size) + ' · ' : '') + (isDeleted ? '保存后删除' : '已保存');
+        meta.appendChild(nm);
+        meta.appendChild(sub);
+        chip.appendChild(meta);
+
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'detail-att-btn';
+        dlBtn.textContent = '下载';
+        dlBtn.onclick = function() {
+          if (attId > 0) {
+            downloadDirectWithToken(getAdminAttachmentUrl(window._detailRecordId, attId, false), att.name || '备注附件', false);
+          } else {
+            openAdminAttachment(window._detailRecordId, 0, att.name, isImg);
+          }
+        };
+        chip.appendChild(dlBtn);
+
+        if (attId > 0) {
+          const rmBtn = document.createElement('button');
+          rmBtn.type = 'button';
+          rmBtn.className = 'detail-att-btn' + (isDeleted ? '' : ' danger');
+          rmBtn.textContent = isDeleted ? '撤销' : '删除';
+          rmBtn.onclick = function() {
+            if (window._detailDeletedAttachmentIds.has(attId)) {
+              const afterCount = window._detailExistingAttachments.filter(a => Number(a.id) === attId || !window._detailDeletedAttachmentIds.has(Number(a.id))).length + window._detailPendingAttachments.length;
+              if (afterCount > DETAIL_ATT_MAX_COUNT) {
+                showAlert('error', '单条记录最多允许保留 ' + DETAIL_ATT_MAX_COUNT + ' 个附件');
+                return;
+              }
+              window._detailDeletedAttachmentIds.delete(attId);
+            } else {
+              window._detailDeletedAttachmentIds.add(attId);
+            }
+            renderDetailRemarkAttachment(null, true);
+          };
+          chip.appendChild(rmBtn);
+        }
+        container.appendChild(chip);
+      });
+
+      window._detailPendingAttachments.forEach((file, idx) => {
+        const chip = document.createElement('div');
+        chip.className = 'detail-att-chip';
+        if (isDetailImgExt(file.name, file.type)) {
+          const url = URL.createObjectURL(file);
+          window._detailAttObjUrls.push(url);
+          const img = document.createElement('img');
+          img.className = 'detail-att-thumb';
+          img.src = url;
+          img.alt = file.name;
+          img.onclick = function() { zoomImage(url); };
+          chip.appendChild(img);
+        } else {
+          const badge = document.createElement('span');
+          badge.className = 'detail-att-doc';
+          badge.style.cursor = 'default';
+          badge.textContent = (file.name || '').split('.').pop().toUpperCase().slice(0, 4) || 'FILE';
+          chip.appendChild(badge);
+        }
+        const meta = document.createElement('div');
+        meta.className = 'detail-att-meta';
+        const nm = document.createElement('span');
+        nm.className = 'detail-att-name';
+        nm.textContent = file.name;
+        nm.title = file.name;
+        const sub = document.createElement('span');
+        sub.className = 'detail-att-sub';
+        sub.textContent = formatAttBytes(file.size) + ' · 待保存';
+        meta.appendChild(nm);
+        meta.appendChild(sub);
+        chip.appendChild(meta);
+
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'detail-att-btn danger';
+        rmBtn.textContent = '移除';
+        rmBtn.onclick = function() {
+          window._detailPendingAttachments.splice(idx, 1);
+          renderDetailRemarkAttachment(null, true);
+        };
+        chip.appendChild(rmBtn);
+        container.appendChild(chip);
+      });
+
+      container.style.display = 'grid';
     }
 
     function closeRecordDetailModal() {
@@ -3064,19 +3715,247 @@
       window._detailPhotoBlob = null;
     }
 
+    /* ================== 员工安全教育培训档案（单次考核） ================== */
+    let currentArchiveRecordId = null;
+    let currentArchiveExamId = null;
+    let currentArchiveData = null;
+
+    function canTransitionDisplay() {
+      return typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('transition-behavior', 'allow-discrete');
+    }
+
+    function installDialogClosedByFallback(dialogEl) {
+      if (!dialogEl || ('closedBy' in HTMLDialogElement.prototype)) return;
+      dialogEl.addEventListener('click', function(event) {
+        if (event.target !== dialogEl) return;
+        const rect = dialogEl.getBoundingClientRect();
+        const outside = event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+        if (outside) dialogEl.close();
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+      installDialogClosedByFallback(document.getElementById('employee-archive-modal'));
+      installDialogClosedByFallback(document.getElementById('archive-image-dialog'));
+    });
+
+    function openArchiveImageDialog(src, caption) {
+      const dialogEl = document.getElementById('archive-image-dialog');
+      const imgEl = document.getElementById('archive-image-el');
+      const capEl = document.getElementById('archive-image-caption');
+      if (!dialogEl || !imgEl || !src) return;
+      imgEl.src = src;
+      imgEl.alt = caption || '图片预览';
+      if (capEl) capEl.textContent = caption || '图片预览';
+      if (!dialogEl.open) dialogEl.showModal();
+    }
+
+    function closeArchiveImageDialog() {
+      const dialogEl = document.getElementById('archive-image-dialog');
+      if (dialogEl && dialogEl.open) dialogEl.close();
+    }
+
+    function closeEmployeeArchiveModal() {
+      const dialogEl = document.getElementById('employee-archive-modal');
+      if (!dialogEl || !dialogEl.open) return;
+      dialogEl.close();
+    }
+
+    function withAuthMediaToken(url) {
+      if (!url) return '';
+      if (url.startsWith('/uploads/idcards/') || url.startsWith('/uploads/signatures/')) {
+        return url + '?token=' + encodeURIComponent(token || '');
+      }
+      return url;
+    }
+
+    async function openEmployeeArchive(recordId, examRecordId) {
+      const dialogEl = document.getElementById('employee-archive-modal');
+      const bodyEl = document.getElementById('archive-modal-body');
+      const exportBtn = document.getElementById('archive-export-pdf-btn');
+      if (!dialogEl || !bodyEl) return;
+
+      currentArchiveRecordId = Number(recordId);
+      currentArchiveExamId = examRecordId ? Number(examRecordId) : null;
+      currentArchiveData = null;
+      if (exportBtn) exportBtn.disabled = true;
+
+      bodyEl.innerHTML = '<div class="archive-sheet" style="text-align:center; padding:42px 20px; color:#475569;">正在生成电子档案视图…</div>';
+      if (!dialogEl.open) dialogEl.showModal();
+
+      try {
+        let url = '/api/admin/records/' + encodeURIComponent(recordId) + '/archive';
+        if (currentArchiveExamId) url += '?exam_record_id=' + encodeURIComponent(currentArchiveExamId);
+        const response = await fetch(url, { headers: { 'Authorization': token } });
+        const result = await response.json();
+        if (!response.ok || result.code !== 200 || !result.data) {
+          throw new Error((result && (result.detail || result.message)) || '加载员工档案失败');
+        }
+        currentArchiveData = result.data;
+        currentArchiveExamId = result.data.exam ? Number(result.data.exam.id) : null;
+        if (exportBtn) exportBtn.disabled = false;
+        renderEmployeeArchiveModal(result.data);
+      } catch (err) {
+        bodyEl.innerHTML = '<div class="archive-sheet" style="text-align:center; padding:36px 20px; color:#dc2626;">' + escapeHtml(err.message || '加载失败') + '</div>';
+      }
+    }
+
+    function switchArchiveExamAttempt(recordId, examRecordId) {
+      openEmployeeArchive(recordId, Number(examRecordId));
+    }
+
+    function exportCurrentEmployeeArchivePdf() {
+      if (!currentArchiveRecordId) return;
+      let url = '/api/admin/records/' + encodeURIComponent(currentArchiveRecordId) + '/archive/pdf';
+      if (currentArchiveExamId) url += '?exam_record_id=' + encodeURIComponent(currentArchiveExamId);
+      const empName = (currentArchiveData && currentArchiveData.basic && currentArchiveData.basic.name) || ('员工' + currentArchiveRecordId);
+      downloadDirectWithToken(url, empName + '_安全培训档案.pdf', false);
+    }
+
+    function openArchiveAttachment(recordId, att) {
+      if (!recordId || !att) return;
+      const attId = Number(att.id || 0);
+      const ext = (att.name || '').split('.').pop().toLowerCase();
+      if (attId <= 0) {
+        downloadDirectWithToken('/api/admin/records/' + encodeURIComponent(recordId) + '/remark-attachment', att.name || '备注附件', false);
+        return;
+      }
+      if (att.is_image) {
+        openArchiveImageDialog(getAdminAttachmentUrl(recordId, attId, true), att.name || '附件图片');
+        return;
+      }
+      if (ext === 'pdf') {
+        window.open(getAdminAttachmentUrl(recordId, attId, true), '_blank', 'noopener');
+        return;
+      }
+      downloadDirectWithToken(getAdminAttachmentUrl(recordId, attId, false), att.name || '备注附件', false);
+    }
+
+    function renderEmployeeArchiveModal(data) {
+      const bodyEl = document.getElementById('archive-modal-body');
+      const titleEl = document.getElementById('archive-modal-title');
+      if (!bodyEl || !data) return;
+
+      const basic = data.basic || {};
+      const media = data.media || {};
+      const exam = data.exam || null;
+      const atts = Array.isArray(data.attachments) ? data.attachments : [];
+      const history = Array.isArray(data.exam_history) ? data.exam_history : [];
+      if (titleEl) titleEl.textContent = (basic.name || '员工') + ' · 安全教育培训档案';
+
+      const statusCls = data.archive_status === '已完成' ? 'done' : (data.archive_status === '待签字' ? 'wait' : 'none');
+      const photoUrl = withAuthMediaToken(media.photo_url || '');
+      const idcardUrl = withAuthMediaToken(media.idcard_url || '');
+
+      let examSwitchHtml = '';
+      if (history.length > 1) {
+        examSwitchHtml = '<label style="font-size:0.78rem; color:#1f5c4e; font-weight:500;">切换考核记录：<select style="padding:3px 6px; border:1px solid #94a3b8; border-radius:4px; background:#fff; color:#1e293b;" onchange="switchArchiveExamAttempt(' + Number(data.record_id) + ', this.value)">' +
+          history.map(function(h, idx) {
+            const selected = exam && Number(exam.id) === Number(h.id) ? 'selected' : '';
+            const label = '第' + (history.length - idx) + '次 · ' + h.exam_type + ' · ' + h.score + '分' + (h.is_signed ? ' (已签字)' : (h.is_passed ? ' (待签字)' : ' (未通过)'));
+            return '<option value="' + Number(h.id) + '" ' + selected + '>' + escapeHtml(label) + '</option>';
+          }).join('') + '</select></label>';
+      }
+
+      let examSectionHtml = '<div style="padding:14px; border:1px dashed #cbd5e1; border-radius:6px; color:#64748b; text-align:center;">该员工尚未参加在线安全教育培训考核。</div>';
+      if (exam) {
+        const sigUrl = exam.signature_url ? withAuthMediaToken(exam.signature_url) : '';
+        const details = Array.isArray(exam.details) ? exam.details : [];
+        examSectionHtml =
+          '<table class="archive-kv-table">' +
+            '<tr><th>考核科目</th><td>' + escapeHtml(exam.exam_type || '—') + '</td><th>考核得分</th><td><strong style="color:' + (exam.is_passed ? '#15803d' : '#dc2626') + ';">' + Number(exam.score) + ' 分</strong>（' + escapeHtml(exam.exam_status) + '）</td></tr>' +
+            '<tr><th>考核时间</th><td>' + escapeHtml(exam.time_range || exam.created_at || '—') + '</td><th>答题用时</th><td>' + escapeHtml(exam.duration || '—') + '（正确 ' + Number(exam.correct_count) + ' / ' + Number(exam.total_count) + ' 题）</td></tr>' +
+            '<tr><th>签字状态</th><td><strong style="color:' + (exam.is_signed ? '#15803d' : '#b45309') + ';">' + escapeHtml(exam.sign_status) + '</strong></td><th>签字时间</th><td>' + escapeHtml(exam.signed_at || '—') + '</td></tr>' +
+          '</table>' +
+          '<div class="archive-sig-box">' +
+            '<div><div style="font-weight:700; color:#1e293b; font-size:0.86rem;">本人考核确认签字</div><div style="font-size:0.76rem; color:#64748b; margin-top:3px;">考核合格（90分及以上）后本人手写确认</div></div>' +
+            (sigUrl ? '<img src="' + escapeHtml(sigUrl) + '" alt="本人手写签字" class="archive-sig-img" onclick="openArchiveImageDialog(this.src, \'本人手写签字\')">' : '<span style="color:#b45309; font-weight:600; font-size:0.84rem;">' + (exam.is_passed ? '合格待签字确认' : '未达到合格签字线') + '</span>') +
+          '</div>';
+
+        if (details.length > 0) {
+          examSectionHtml +=
+            '<div class="archive-table-wrap" role="region" tabindex="0" aria-label="考核答卷明细">' +
+              '<table class="archive-answer-table">' +
+                '<thead><tr><th style="width:48px;">序号</th><th>题目</th><th style="width:68px;">作答</th><th style="width:68px;">标准</th><th style="width:72px;">结果</th></tr></thead>' +
+                '<tbody>' +
+                  details.map(function(item, i) {
+                    const ok = Number(item.is_correct) === 1;
+                    return '<tr>' +
+                      '<td>' + (i + 1) + '</td>' +
+                      '<td>' + escapeHtml(item.question || '') + '</td>' +
+                      '<td style="color:' + (ok ? '#15803d' : '#dc2626') + '; font-weight:600;">' + escapeHtml(item.user_answer || '未答') + '</td>' +
+                      '<td>' + escapeHtml(item.correct_answer || '') + '</td>' +
+                      '<td style="color:' + (ok ? '#15803d' : '#dc2626') + '; font-weight:600;">' + (ok ? '正确' : '错误') + '</td>' +
+                    '</tr>';
+                  }).join('') +
+                '</tbody>' +
+              '</table>' +
+            '</div>';
+        }
+      }
+
+      let attSectionHtml = '<div style="font-size:0.82rem; color:#64748b; padding:6px 2px;">无补充附件</div>';
+      if (atts.length > 0) {
+        attSectionHtml = '<div style="display:flex; flex-wrap:wrap; gap:8px;">' +
+          atts.map(function(att, idx) {
+            return '<button type="button" class="archive-att-btn" data-att-idx="' + idx + '" style="padding:5px 10px; border:1px solid #cbd5e1; background:#f8fafc; color:#1e293b; border-radius:6px; font-size:0.8rem; cursor:pointer;">' +
+              (att.is_image ? '🖼️ ' : '📄 ') + escapeHtml(att.name || '附件') +
+            '</button>';
+          }).join('') +
+        '</div>';
+      }
+
+      bodyEl.innerHTML =
+        '<div class="archive-sheet">' +
+          '<div class="archive-sheet-header">' +
+            '<div><h4 class="archive-sheet-title">安全教育培训档案（单次考核）</h4><div style="font-size:0.78rem; color:#64748b; margin-top:4px;">存档日期：' + escapeHtml(data.generated_at || '') + '</div></div>' +
+            '<div class="archive-meta-pills"><span>档案编号：<strong>' + escapeHtml(data.archive_no || '') + '</strong></span><span class="archive-status-tag ' + statusCls + '">' + escapeHtml(data.archive_status || '未完成') + '</span></div>' +
+          '</div>' +
+          '<div class="archive-sec-title"><span>一、员工基本信息</span></div>' +
+          '<div class="archive-basic-layout">' +
+            '<table class="archive-kv-table">' +
+              '<tr><th>姓名</th><td><strong>' + escapeHtml(basic.name) + '</strong></td><th>性别 / 年龄</th><td>' + escapeHtml(basic.gender) + ' / ' + escapeHtml(basic.age) + '岁</td></tr>' +
+              '<tr><th>民族</th><td>' + escapeHtml(basic.nation) + '</td><th>学历</th><td>' + escapeHtml(basic.education) + '</td></tr>' +
+              '<tr><th>身份证号</th><td colspan="3" style="font-family:monospace;">' + escapeHtml(basic.id_card) + '</td></tr>' +
+              '<tr><th>工作单位</th><td>' + escapeHtml(basic.company) + '</td><th>岗位/工种</th><td>' + escapeHtml(basic.job) + '</td></tr>' +
+              '<tr><th>联系电话</th><td>' + escapeHtml(basic.phone) + '</td><th>授权区域</th><td>' + escapeHtml(basic.region_auth) + '</td></tr>' +
+              '<tr><th>特种作业</th><td>' + escapeHtml(basic.special_work) + '</td><th>建档时间</th><td>' + escapeHtml(basic.created_at) + '</td></tr>' +
+              '<tr><th>常住地址</th><td colspan="3">' + escapeHtml(basic.address) + '</td></tr>' +
+              '<tr><th>录入人</th><td>' + escapeHtml(basic.recorder_name) + '</td><th>备注</th><td>' + escapeHtml(basic.remark) + '</td></tr>' +
+            '</table>' +
+            '<div class="archive-photo-box">' +
+              '<div class="archive-photo-card">' + (photoUrl ? '<img src="' + escapeHtml(photoUrl) + '" alt="现场照片" onclick="openArchiveImageDialog(this.src, \'现场照片\')">' : '<div style="height:112px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:0.75rem;">无现场照</div>') + '<span>现场照片</span></div>' +
+              '<div class="archive-photo-card">' + (idcardUrl ? '<img src="' + escapeHtml(idcardUrl) + '" alt="身份证照片" onclick="openArchiveImageDialog(this.src, \'身份证照片\')">' : '<div style="height:112px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:0.75rem;">无身份证照</div>') + '<span>身份证照片</span></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="archive-sec-title"><span>二、备注与补充附件（' + atts.length + ' 个）</span></div>' +
+          attSectionHtml +
+          '<div class="archive-sec-title"><span>三、安全教育培训考核记录</span>' + examSwitchHtml + '</div>' +
+          examSectionHtml +
+          '<div class="archive-conclusion">' + escapeHtml(data.conclusion || '') + '</div>' +
+        '</div>';
+
+      bodyEl.querySelectorAll('.archive-att-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          const idx = Number(btn.getAttribute('data-att-idx'));
+          openArchiveAttachment(data.record_id, atts[idx]);
+        });
+      });
+    }
+
     function renderDetailBlacklistAction(record) {
       const container = document.getElementById('detail-blacklist-actions');
       if (!container) return;
       if (!blacklistFeatureEnabled) {
         container.style.display = 'none';
-        container.innerHTML = '';
+        container.replaceChildren();
         return;
       }
       container.style.display = 'block';
       if (Number(record.is_blacklisted) === 1) {
         // 管理端不额外展示黑名单状态；黑名单人员无法从客户端产生新记录。
         container.style.display = 'none';
-        container.innerHTML = '';
+        container.replaceChildren();
         return;
       }
       container.innerHTML = '<button type="button" class="btn btn-secondary" onclick="addRecordToBlacklist(' + Number(record.id) + ')" style="width: auto; padding: 8px 16px; border-color: rgba(248,113,113,.5); color: #fecaca; background: rgba(127,29,29,.28);">加入黑名单</button>';
@@ -3191,7 +4070,7 @@
     function renderDetailRegionMenu() {
       const menu = document.getElementById('detail-region-menu');
       if (!menu) return;
-      menu.innerHTML = '';
+      menu.replaceChildren();
       const options = systemRegions.slice();
       detailSelectedRegions.forEach(rg => {
         if (!options.includes(rg)) options.push(rg);
@@ -3294,6 +4173,12 @@
       formData.append('region_auth', regionAuth);
       formData.append('remark', remark);
       formData.append('id_card_img_path', idCardImgPath || '');
+      if (window._detailDeletedAttachmentIds && window._detailDeletedAttachmentIds.size > 0) {
+        formData.append('delete_attachment_ids', Array.from(window._detailDeletedAttachmentIds).join(','));
+      }
+      (window._detailPendingAttachments || []).forEach(function(file) {
+        formData.append('remark_attachments', file, file.name);
+      });
       
       if (window._detailPhotoBlob) {
         formData.append('photo', window._detailPhotoBlob, 'photo.jpg');
@@ -3373,7 +4258,7 @@
     function renderUsersCompanyDropdown(filterText) {
       var dropdown = document.getElementById('users-company-dropdown');
       if (!dropdown) return;
-      dropdown.innerHTML = '';
+      dropdown.replaceChildren();
       
       var allItem = document.createElement('div');
       allItem.style.cssText = 'padding: 8px 12px; color: var(--accent-color, #10b981); font-size: 0.9rem; cursor: pointer; transition: background 0.2s; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,0.08);';
@@ -3425,7 +4310,7 @@
       const tbody = document.getElementById('pending-tbody');
       const noData = document.getElementById('pending-no-data');
       if (!tbody) return;
-      tbody.innerHTML = '';
+      tbody.replaceChildren();
       
       const totalCount = filteredUsersList.length;
       if (totalCount === 0) {
@@ -3533,7 +4418,7 @@
         const tbody = document.getElementById('exam-approvals-tbody');
         const noData = document.getElementById('exam-approvals-no-data');
         const countBadge = document.getElementById('exam-approval-count');
-        tbody.innerHTML = '';
+        tbody.replaceChildren();
         
         if (response.ok && result.code === 200) {
           const list = result.data || [];
@@ -3861,7 +4746,7 @@
       if (!tbody || !noDataDiv) return;
       
       if (!records || records.length === 0) {
-        tbody.innerHTML = '';
+        tbody.replaceChildren();
         noDataDiv.style.display = 'block';
         noDataDiv.innerText = '暂无答题记录';
         return;
@@ -3872,6 +4757,10 @@
       var html = '';
       records.forEach(function(record) {
         var isPass = record.score >= 90;
+        var isSigned = Number(record.is_signed) === 1;
+        var signStatusHtml = isSigned
+          ? '<span style="color:#10b981; font-weight:600;">已签字</span>'
+          : (isPass ? '<span style="color:#f59e0b; font-weight:600;">待签字</span>' : '<span style="color:var(--text-muted);">—</span>');
         var hasHistory = record.history && record.history.length > 1;
         
         // 判断是否为当天答题
@@ -3901,13 +4790,14 @@
           '<td>' + escapeHtml(record.exam_type) + '</td>' +
           '<td style="font-weight: 600; color: ' + (isPass ? '#10b981' : '#ef4444') + ';">' + record.score + '分</td>' +
           '<td>' + (isPass ? '<span style="color: #10b981; font-weight: 600;">通过</span>' : '<span style="color: #ef4444; font-weight: 600;">未通过</span>') + '</td>' +
+          '<td>' + signStatusHtml + '</td>' +
           '<td>' + formatDateTime(record.created_at) + '</td>' +
           '<td><button class="btn btn-primary" style="padding: 4px 10px; font-size: 0.85rem;" onclick="event.stopPropagation(); viewExamDetail(' + record.id + ')">查看详情</button></td>' +
           '</tr>';
           
         if (hasHistory) {
           var subTableHtml = '<tr id="history-row-' + record.id + '" style="display: none; background: rgba(0, 0, 0, 0.25);">' +
-            '<td colspan="7" style="padding: 12px 20px;">' +
+            '<td colspan="8" style="padding: 12px 20px;">' +
             '  <div style="border-left: 3px solid var(--primary-color); padding-left: 12px; margin: 4px 0 10px 0; font-size: 0.88rem; font-weight: 600; color: #a5b4fc;">历史考试明细记录：</div>' +
             '  <table style="width: 100%; border-collapse: collapse; font-size: 0.82rem; background: rgba(255, 255, 255, 0.02); border-radius: 6px; overflow: hidden; border: 1px solid rgba(255,255,255,0.05);">' +
             '    <thead>' +
@@ -3915,21 +4805,27 @@
             '        <th style="padding: 8px 12px; width: 60px;">序号</th>' +
             '        <th style="padding: 8px 12px;">答题交卷时间</th>' +
             '        <th style="padding: 8px 12px; width: 120px;">考试用时</th>' +
-            '        <th style="padding: 8px 12px; width: 100px;">得分</th>' +
-            '        <th style="padding: 8px 12px; width: 100px;">评定结果</th>' +
-            '        <th style="padding: 8px 12px; width: 120px;">操作</th>' +
+            '        <th style="padding: 8px 12px; width: 90px;">得分</th>' +
+            '        <th style="padding: 8px 12px; width: 90px;">评定结果</th>' +
+            '        <th style="padding: 8px 12px; width: 90px;">签字状态</th>' +
+            '        <th style="padding: 8px 12px; width: 110px;">操作</th>' +
             '      </tr>' +
             '    </thead>' +
             '    <tbody>';
             
           record.history.forEach(function(hItem, hIdx) {
             var hPass = hItem.score >= 90;
+            var hSigned = Number(hItem.is_signed) === 1;
+            var hSignHtml = hSigned
+              ? '<span style="color:#10b981; font-weight:500;">已签字</span>'
+              : (hPass ? '<span style="color:#f59e0b; font-weight:500;">待签字</span>' : '<span style="color:var(--text-muted);">—</span>');
             subTableHtml += '<tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.04); color: var(--text-main);">' +
               '  <td style="padding: 8px 12px; color: var(--text-muted);">' + (hIdx + 1) + '</td>' +
               '  <td style="padding: 8px 12px;">' + formatDateTime(hItem.created_at) + '</td>' +
               '  <td style="padding: 8px 12px;">' + hItem.duration + '</td>' +
               '  <td style="padding: 8px 12px; font-weight: 600; color: ' + (hPass ? '#10b981' : '#ef4444') + ';">' + hItem.score + '分</td>' +
               '  <td style="padding: 8px 12px;">' + (hPass ? '<span style="color: #10b981; font-weight: 500;">通过</span>' : '<span style="color: #ef4444; font-weight: 500;">未通过</span>') + '</td>' +
+              '  <td style="padding: 8px 12px;">' + hSignHtml + '</td>' +
               '  <td style="padding: 6px 12px;"><button class="btn btn-secondary" style="padding: 2px 8px; font-size: 0.75rem; background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border);" onclick="event.stopPropagation(); viewExamDetail(' + hItem.id + ')">查看详情</button></td>' +
               '</tr>';
           });
@@ -4055,7 +4951,7 @@
     function renderCompanyDropdown(filterText) {
       var dropdown = document.getElementById('exam-company-dropdown');
       if (!dropdown) return;
-      dropdown.innerHTML = '';
+      dropdown.replaceChildren();
       
       var filtered = allCompanies;
       if (filterText) {
@@ -4183,6 +5079,20 @@
       
       var details = data.details || [];
       var isPass = data.score >= 90;
+      var isSigned = Number(data.is_signed) === 1 && data.signature_url;
+      var signStateText = isSigned ? '<span style="color:#10b981;font-weight:600;">已手写签字</span>' : (isPass ? '<span style="color:#f59e0b;font-weight:600;">合格待签字</span>' : '<span style="color:var(--text-muted);">未达签字线</span>');
+      var sigBlockHtml = '';
+      if (isSigned) {
+        var sigSrc = withAuthMediaToken(data.signature_url);
+        sigBlockHtml = '<div style="margin-top:12px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; background:rgba(255,255,255,0.04); padding:10px 12px; border-radius:8px; border:1px solid rgba(255,255,255,0.08);">' +
+          '<span style="font-size:0.86rem; color:var(--text-muted);">本人手写签字：</span>' +
+          '<img src="' + escapeHtml(sigSrc) + '" alt="本人手写签字" style="max-height:64px; max-width:220px; background:#ffffff; border-radius:6px; padding:4px 8px; cursor:pointer;" onclick="zoomImage(this.src)">' +
+          (data.signed_at ? '<span style="font-size:0.8rem; color:var(--text-muted);">签字时间：' + escapeHtml(data.signed_at) + '</span>' : '') +
+        '</div>';
+      }
+      var archiveLinkHtml = data.matched_record_id
+        ? '<div style="margin-top:10px;"><button type="button" class="btn btn-primary" style="width:auto; padding:6px 12px; font-size:0.84rem; background:#0f766e; border-color:#0f766e;" onclick="closeExamDetailModal(); openEmployeeArchive(' + Number(data.matched_record_id) + ', ' + Number(data.id) + ');">查看员工安全培训档案</button></div>'
+        : '';
       
       var html = '<div style="margin-bottom: 20px; padding-bottom: 15px; border-bottom: 1px solid rgba(255,255,255,0.1);">' +
         '<div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; font-size: 0.95rem;">' +
@@ -4191,8 +5101,12 @@
         '<div><strong>考试科目：</strong>' + escapeHtml(data.exam_type) + '</div>' +
         '<div><strong>得分：</strong><span style="color: ' + (isPass ? '#10b981' : '#ef4444') + ';">' + data.score + '分</span></div>' +
         '<div><strong>是否通过：</strong>' + (isPass ? '<span style="color: #10b981;">通过</span>' : '<span style="color: #ef4444;">未通过</span>') + '</div>' +
-        '<div><strong>用时：</strong>' + data.duration + '</div>' +
+        '<div><strong>用时：</strong>' + escapeHtml(data.duration || '') + '</div>' +
+        '<div><strong>签字状态：</strong>' + signStateText + '</div>' +
+        '<div><strong>签字时间：</strong>' + escapeHtml(data.signed_at || '—') + '</div>' +
         '</div>' +
+        sigBlockHtml +
+        archiveLinkHtml +
         '</div>' +
         '<h4 style="margin-bottom: 15px; color: var(--text-muted);">答题详情</h4>';
       
@@ -4205,7 +5119,7 @@
           '<p style="margin-bottom: 8px; line-height: 1.5;">' + escapeHtml(item.question) + '</p>' +
           '<div style="font-size: 0.9rem;">' +
           '<span style="color: var(--text-muted);">您的答案：</span>' +
-          '<span style="color: ' + (isCorrect ? '#ef4444' : '#10b981') + '; margin-left: 8px;">' + escapeHtml(item.user_answer) + '</span>' +
+          '<span style="color: ' + (isCorrect ? '#10b981' : '#ef4444') + '; margin-left: 8px;">' + escapeHtml(item.user_answer) + '</span>' +
           '<span style="color: var(--text-muted); margin-left: 15px;">正确答案：</span>' +
           '<span style="color: #10b981; margin-left: 8px;">' + escapeHtml(item.correct_answer) + '</span>' +
           '<span style="margin-left: 15px; color: ' + (isCorrect ? '#10b981' : '#ef4444') + '; font-weight: 600;">' + (isCorrect ? '回答正确' : '回答错误') + '</span>' +
@@ -4283,7 +5197,7 @@
     function renderRegionTags() {
       const container = document.getElementById('cfg-regions-container');
       if (!container) return;
-      container.innerHTML = '';
+      container.replaceChildren();
       if (configuredRegions.length === 0) {
         container.innerHTML = '<span style="color: var(--text-muted); font-size: 0.85rem; padding: 4px 0;">暂无配置区域权限，请添加</span>';
         return;
@@ -4325,7 +5239,7 @@
     function renderJobTags() {
       const container = document.getElementById('cfg-jobs-container');
       if (!container) return;
-      container.innerHTML = '';
+      container.replaceChildren();
       if (configuredJobs.length === 0) {
         container.innerHTML = '<span style="color: var(--text-muted); font-size: 0.85rem; padding: 4px 0;">暂无配置岗位/工种，请添加</span>';
         return;
@@ -4404,7 +5318,7 @@
         const response = await fetch('/api/exam_subjects');
         const result = await response.json();
         if (response.ok && result.code === 200) {
-          container.innerHTML = '';
+          container.replaceChildren();
           if (result.data.length === 0) {
             container.innerHTML = '<div style="color:var(--text-muted);font-size:0.9rem;padding:10px 0;">暂无配置科目，请在上方添加！</div>';
             return;
@@ -4944,7 +5858,7 @@
           subAdminsList = result.data || [];
           const tbody = document.getElementById('sub-admins-tbody');
           if (!tbody) return;
-          tbody.innerHTML = '';
+          tbody.replaceChildren();
           if (subAdminsList.length === 0) {
             tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">暂无二级管理员</td></tr>`;
             return;
@@ -5175,7 +6089,7 @@
       if (!menu) return;
       var companies = isExam ? allCompanies : recordsAllCompanies;
       var selected = isExam ? (document.getElementById('exam-filter-company').value || '') : filterCompany;
-      menu.innerHTML = '';
+      menu.replaceChildren();
       [{ label: '全部培训单位', value: '' }].concat((companies || []).map(function(name) { return { label: name, value: name }; })).forEach(function(option) {
         var button = document.createElement('button');
         button.type = 'button';
@@ -5285,7 +6199,7 @@
     <button class="app-tab" type="button" data-tab="config" aria-selected="false" onclick="switchAdminTab('config'); setMobileTab('config')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.1 2.1-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56v.1h-3v-.1A1.7 1.7 0 0 0 10.7 18.6a1.7 1.7 0 0 0-1.88.34l-.06.06-2.1-2.1.06-.06A1.7 1.7 0 0 0 7.06 15 1.7 1.7 0 0 0 5.5 14H5.4v-3h.1A1.7 1.7 0 0 0 7.06 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.1-2.1.06.06A1.7 1.7 0 0 0 10.7 6.36a1.7 1.7 0 0 0 1.03-1.56V4.7h3v.1a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.1 2.1-.06.06A1.7 1.7 0 0 0 19.4 10a1.7 1.7 0 0 0 1.56 1h.1v3h-.1A1.7 1.7 0 0 0 19.4 15Z"></path></svg><span class="app-tab-label">设置</span></button>
   </nav>
   <section id="mobile-admin-live" aria-label="培训管理移动端"></section>
-  <script src="/static/admin-mobile-live.js?v=1.0.16"></script>
+  <script src="/static/admin-mobile-live.js?v=1.0.17"></script>
 
 </body>
 </html>

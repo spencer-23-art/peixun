@@ -95,6 +95,19 @@ class MainActivity : Activity() {
         if (requestCode != FILE_CHOOSER_REQUEST) return
         val callback = fileChooserCallback ?: return
         fileChooserCallback = null
+        if (resultCode == Activity.RESULT_OK && data != null) {
+            val clipData = data.clipData
+            if (clipData != null && clipData.itemCount > 0) {
+                val uris = Array(clipData.itemCount) { index -> clipData.getItemAt(index).uri }
+                callback.onReceiveValue(uris)
+                return
+            }
+            val singleUri = data.data
+            if (singleUri != null) {
+                callback.onReceiveValue(arrayOf(singleUri))
+                return
+            }
+        }
         callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
     }
 
@@ -237,8 +250,19 @@ class MainActivity : Activity() {
             ): Boolean {
                 fileChooserCallback?.onReceiveValue(null)
                 fileChooserCallback = filePathCallback
+                val allowMultiple = fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+                val targetIntent = if (allowMultiple) {
+                    val contentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                    Intent.createChooser(contentIntent, fileChooserParams.title ?: "选择多个文件（支持图片和文档）")
+                } else {
+                    fileChooserParams.createIntent()
+                }
                 return try {
-                    startActivityForResult(fileChooserParams.createIntent(), FILE_CHOOSER_REQUEST)
+                    startActivityForResult(targetIntent, FILE_CHOOSER_REQUEST)
                     true
                 } catch (_: Exception) {
                     fileChooserCallback = null

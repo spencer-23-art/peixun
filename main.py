@@ -26,6 +26,8 @@ import os
 import io
 import re
 import json
+import base64
+import mimetypes
 import sqlite3
 import shutil
 import hmac
@@ -34,6 +36,7 @@ import uuid
 import time
 import zipfile
 import urllib.parse
+from typing import List, Optional
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -41,6 +44,8 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Header, Depe
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from PIL import Image
+import numpy as np
 import openpyxl
 from copy import copy
 from openpyxl.formula.translate import Translator
@@ -69,13 +74,28 @@ except Exception as e:
 
 
 # D6: 统一从 app.config 引用路径常量，避免多处重复定义
-from app.config import DB_PATH, UPLOAD_DIR, TEMP_IDS_DIR
+from app.config import (
+    DB_PATH,
+    UPLOAD_DIR,
+    TEMP_IDS_DIR,
+    IDCARD_SAVE_DIR,
+    SIGNATURES_DIR,
+    REMARK_ATTACHMENTS_DIR,
+)
+from app.archive_pdf import (
+    build_employee_archive_data,
+    archive_to_public_dict,
+    render_employee_archive_pdf,
+)
 
 # 备注附件：保留原文件供管理端下载，避免客户端上传任意超大或可执行文件。
 REMARK_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+REMARK_ATTACHMENT_MAX_COUNT = 20
+IMAGE_ATTACHMENT_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'}
 REMARK_ATTACHMENT_ALLOWED_EXTENSIONS = {
-    '.jpg', '.jpeg', '.png', '.gif', '.webp',
-    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.txt', '.zip', '.rar'
+    '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp',
+    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+    '.csv', '.txt', '.wps', '.rtf', '.md', '.zip', '.rar', '.7z'
 }
 SPECIAL_WORK_REGISTER_TEMPLATE_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "特种作业人员资质登记表.xlsx"
@@ -221,6 +241,40 @@ def verify_token(token: str) -> dict:
     except Exception:
         return None
 
+
+def generate_exam_sign_token(exam_record_id: int, name: str, id_last6: str, expire_seconds: int = 86400) -> str:
+    """签发考试合格后签字专用短期 HMAC token。"""
+    issued_at = int(time.time())
+    expire_at = issued_at + int(expire_seconds)
+    encoded_name = urllib.parse.quote((name or '').strip(), safe='')
+    payload = f"examsign:{int(exam_record_id)}:{encoded_name}:{(id_last6 or '').strip()}:{expire_at}"
+    signature = hmac.new(SECRET_KEY, payload.encode('utf-8'), hashlib.sha256).hexdigest()
+    return f"{payload}:{signature}"
+
+
+def verify_exam_sign_token(token: str, exam_record_id: int) -> dict:
+    """校验考试签字 token 签名、过期时间与目标考卷 ID。"""
+    try:
+        parts = (token or '').split(":")
+        if len(parts) != 6 or parts[0] != "examsign":
+            return None
+        _, rec_id, enc_name, id_last6, expire_at, signature = parts
+        payload = f"examsign:{rec_id}:{enc_name}:{id_last6}:{expire_at}"
+        expected_signature = hmac.new(SECRET_KEY, payload.encode('utf-8'), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected_signature, signature):
+            return None
+        if int(time.time()) > int(expire_at):
+            return None
+        if int(rec_id) != int(exam_record_id):
+            return None
+        return {
+            "exam_record_id": int(rec_id),
+            "name": urllib.parse.unquote(enc_name),
+            "id_last6": id_last6,
+        }
+    except Exception:
+        return None
+
 def get_config(key: str, default: str) -> str:
     try:
         with get_db() as conn:
@@ -359,36 +413,183 @@ def _safe_attachment_name(filename: str) -> str:
     return safe_name[:120] or '备注附件'
 
 
+def _collect_upload_list(remark_attachments=None, remark_attachment=None) -> list:
+    """合并多文件列表与旧版单文件上传参数。"""
+    uploads = []
+    if remark_attachments:
+        if isinstance(remark_attachments, (list, tuple)):
+            uploads.extend(remark_attachments)
+        else:
+            uploads.append(remark_attachments)
+    if remark_attachment and getattr(remark_attachment, 'filename', ''):
+        uploads.append(remark_attachment)
+    return [u for u in uploads if u and getattr(u, 'filename', '')]
+
+
+async def _prepare_remark_attachments(uploads: list) -> list:
+    """校验并读取多个备注附件，确保全部合法后再写库或落盘。"""
+    valid_uploads = [u for u in (uploads or []) if u and getattr(u, 'filename', '')]
+    if len(valid_uploads) > REMARK_ATTACHMENT_MAX_COUNT:
+        raise HTTPException(status_code=400, detail=f"单条记录最多允许上传 {REMARK_ATTACHMENT_MAX_COUNT} 个附件")
+    prepared = []
+    allowed = 'jpg/png/gif/webp/bmp、pdf、doc/docx、xls/xlsx、ppt/pptx、csv、txt、wps、rtf、md、zip/rar/7z'
+    for upload in valid_uploads:
+        original_name = _safe_attachment_name(upload.filename)
+        extension = os.path.splitext(original_name)[1].lower()
+        if extension not in REMARK_ATTACHMENT_ALLOWED_EXTENSIONS:
+            raise HTTPException(status_code=400, detail=f"附件“{original_name}”格式不支持，允许：{allowed}")
+        content = await upload.read(REMARK_ATTACHMENT_MAX_BYTES + 1)
+        if len(content) > REMARK_ATTACHMENT_MAX_BYTES:
+            raise HTTPException(status_code=400, detail=f"附件“{original_name}”不能超过 10MB")
+        if not content:
+            raise HTTPException(status_code=400, detail=f"附件“{original_name}”不能为空")
+        guessed_mime = mimetypes.guess_type(original_name)[0] or getattr(upload, 'content_type', '') or 'application/octet-stream'
+        prepared.append({
+            "name": original_name,
+            "extension": extension,
+            "content": content,
+            "size": len(content),
+            "mime_type": guessed_mime,
+        })
+    return prepared
+
+
 async def _prepare_remark_attachment(upload: UploadFile):
-    """Validate and read a remark attachment before any record data is written."""
-    if not upload or not upload.filename:
-        return None
-    original_name = _safe_attachment_name(upload.filename)
-    extension = os.path.splitext(original_name)[1].lower()
-    if extension not in REMARK_ATTACHMENT_ALLOWED_EXTENSIONS:
-        allowed = 'jpg、png、webp、pdf、doc/docx、xls/xlsx、txt、zip、rar'
-        raise HTTPException(status_code=400, detail=f"备注附件格式不支持，仅允许 {allowed}")
-    content = await upload.read(REMARK_ATTACHMENT_MAX_BYTES + 1)
-    if len(content) > REMARK_ATTACHMENT_MAX_BYTES:
-        raise HTTPException(status_code=400, detail="备注附件不能超过 10MB")
-    if not content:
-        raise HTTPException(status_code=400, detail="备注附件不能为空")
-    return {"name": original_name, "extension": extension, "content": content}
+    """兼容旧单附件校验接口。"""
+    items = await _prepare_remark_attachments([upload] if upload else [])
+    return items[0] if items else None
 
 
-def _store_remark_attachment(prepared_attachment, pending: bool = False):
-    """Store a validated attachment and return its managed path and display name."""
-    if not prepared_attachment:
-        return None, ''
+def _store_remark_attachments(prepared_list: list, pending: bool = False) -> list:
+    """将已校验附件写入磁盘，返回保存后的元数据字典列表。"""
+    if not prepared_list:
+        return []
     directory = os.path.join(UPLOAD_DIR, 'remark_attachments')
     if pending:
         directory = os.path.join(directory, 'pending')
     os.makedirs(directory, exist_ok=True)
-    filename = f"remark_{uuid.uuid4().hex}{prepared_attachment['extension']}"
-    path = os.path.join(directory, filename)
-    with open(path, 'wb') as attachment_file:
-        attachment_file.write(prepared_attachment['content'])
-    return path.replace('\\', '/'), prepared_attachment['name']
+    stored = []
+    for item in prepared_list:
+        filename = f"remark_{uuid.uuid4().hex}{item['extension']}"
+        path = os.path.join(directory, filename)
+        with open(path, 'wb') as attachment_file:
+            attachment_file.write(item['content'])
+        stored.append({
+            "path": path.replace('\\', '/'),
+            "name": item['name'],
+            "size": item['size'],
+            "mime_type": item['mime_type'],
+        })
+    return stored
+
+
+def _store_remark_attachment(prepared_attachment, pending: bool = False):
+    """兼容旧单附件落盘接口。"""
+    stored = _store_remark_attachments([prepared_attachment] if prepared_attachment else [], pending=pending)
+    if not stored:
+        return None, ''
+    return stored[0]['path'], stored[0]['name']
+
+
+def _parse_int_id_csv(raw: str) -> list:
+    """安全解析逗号分隔的正整数 ID 列表（如 delete_attachment_ids）。"""
+    if not raw or not str(raw).strip():
+        return []
+    result = []
+    for part in str(raw).split(','):
+        part = part.strip()
+        if not part:
+            continue
+        if part.isdigit():
+            val = int(part)
+            if val > 0 and val not in result:
+                result.append(val)
+    return result
+
+
+def _parse_update_attachments_json(raw: str) -> dict:
+    """解析 record_updates.remark_attachments_json 为规范结构。"""
+    default = {"add": [], "remove_ids": []}
+    if not raw or not str(raw).strip():
+        return default
+    try:
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            return default
+        add_list = parsed.get("add") if isinstance(parsed.get("add"), list) else []
+        remove_ids = [int(x) for x in (parsed.get("remove_ids") or []) if str(x).isdigit() and int(x) > 0]
+        return {"add": add_list, "remove_ids": remove_ids}
+    except Exception:
+        return default
+
+
+def _get_records_attachments_map(cursor, record_ids: list) -> dict:
+    """批量查询多条记录的附件列表（按 id 升序），避免 N+1 查询。"""
+    if not record_ids:
+        return {}
+    clean_ids = [int(x) for x in record_ids]
+    placeholders = ','.join('?' for _ in clean_ids)
+    cursor.execute(
+        f"""
+        SELECT id, record_id, file_name, file_size, mime_type, created_at
+        FROM record_attachments
+        WHERE record_id IN ({placeholders})
+        ORDER BY id ASC
+        """,
+        clean_ids,
+    )
+    att_map = defaultdict(list)
+    for row in cursor.fetchall():
+        ext = os.path.splitext(row['file_name'] or '')[1].lower()
+        att_map[int(row['record_id'])].append({
+            "id": int(row['id']),
+            "name": row['file_name'],
+            "size": int(row['file_size'] or 0),
+            "mime_type": row['mime_type'] or '',
+            "is_image": ext in IMAGE_ATTACHMENT_EXTENSIONS,
+            "created_at": row['created_at'] or '',
+        })
+    return dict(att_map)
+
+
+def _sync_legacy_remark_attachment_columns(cursor, record_id: int):
+    """将 records 表旧单附件字段同步为首条有效附件，兼容历史调用方。"""
+    cursor.execute(
+        "SELECT file_path, file_name FROM record_attachments WHERE record_id = ? ORDER BY id ASC LIMIT 1",
+        (record_id,),
+    )
+    first_att = cursor.fetchone()
+    if first_att:
+        cursor.execute(
+            "UPDATE records SET remark_attachment_path = ?, remark_attachment_name = ? WHERE id = ?",
+            (first_att['file_path'], first_att['file_name'], record_id),
+        )
+    else:
+        cursor.execute(
+            "UPDATE records SET remark_attachment_path = NULL, remark_attachment_name = '' WHERE id = ?",
+            (record_id,),
+        )
+
+
+def _attachment_file_response(file_path: str, file_name: str, mime_type: str = '', inline: int = 0):
+    """返回附件下载或在线预览响应（图片/PDF 支持 inline=1）。"""
+    managed = _managed_upload_path(file_path)
+    if not managed:
+        raise HTTPException(status_code=404, detail="附件不存在或已被清理")
+    download_name = _safe_attachment_name(file_name or os.path.basename(managed))
+    ext = os.path.splitext(download_name)[1].lower()
+    allow_inline = bool(inline) and (ext in IMAGE_ATTACHMENT_EXTENSIONS or ext == '.pdf')
+    disposition = "inline" if allow_inline else "attachment"
+    resolved_mime = (
+        (mime_type or mimetypes.guess_type(download_name)[0] or 'application/octet-stream')
+        if allow_inline
+        else 'application/octet-stream'
+    )
+    return FileResponse(
+        managed,
+        media_type=resolved_mime,
+        headers={"Content-Disposition": f"{disposition}; filename*=utf-8''{urllib.parse.quote(download_name)}"},
+    )
 
 
 def _promote_pending_remark_attachment(path: str):
@@ -461,12 +662,20 @@ def _build_storage_cleanup_plan(cursor, start_date: str, end_date: str):
     records = cursor.fetchall()
     cursor.execute(
         f"""
-        SELECT id, photo_path, id_card_img_path, remark_attachment_path FROM record_updates
+        SELECT id, photo_path, id_card_img_path, remark_attachment_path, remark_attachments_json FROM record_updates
         WHERE record_id IN (SELECT id FROM records WHERE {date_filter})
         """,
         (start_date, end_date)
     )
     updates = cursor.fetchall()
+    cursor.execute(
+        f"""
+        SELECT file_path FROM record_attachments
+        WHERE record_id IN (SELECT id FROM records WHERE {date_filter})
+        """,
+        (start_date, end_date)
+    )
+    attachments = cursor.fetchall()
 
     file_candidates = []
     for record in records:
@@ -476,12 +685,18 @@ def _build_storage_cleanup_plan(cursor, start_date: str, end_date: str):
             (record['special_work_cert_path'], 'special_work_certificate'),
             (record['remark_attachment_path'], 'remark_attachment')
         ])
+    for att in attachments:
+        file_candidates.append((att['file_path'], 'remark_attachment'))
     for update in updates:
         file_candidates.extend([
             (update['photo_path'], 'update_attachment'),
             (update['id_card_img_path'], 'update_attachment'),
             (update['remark_attachment_path'], 'update_attachment')
         ])
+        parsed_atts = _parse_update_attachments_json(update['remark_attachments_json'] if 'remark_attachments_json' in update.keys() else '')
+        for added in parsed_atts.get('add', []):
+            if isinstance(added, dict) and added.get('path'):
+                file_candidates.append((added['path'], 'update_attachment'))
 
     # An ID card image is named by ID number and can be shared by multiple
     # training entries. Remove it only when no record outside this range uses it.
@@ -844,7 +1059,7 @@ def get_passing_exam_record(cursor, name: str, id_last6: str, exam_type: str):
                   )
               )
           )
-        ORDER BY e.created_at DESC, e.id DESC
+        ORDER BY CASE WHEN NULLIF(TRIM(e.signature_path), '') IS NOT NULL THEN 0 ELSE 1 END, e.created_at DESC, e.id DESC
         LIMIT 1
     ''', (name, exam_type, EXAM_PASSING_SCORE, today, id_last6, id_last6))
     return cursor.fetchone()
@@ -985,6 +1200,45 @@ def init_db():
         WHERE company IS NULL OR TRIM(company) = ''
     ''')
     
+    # 多附件表（支持单条培训记录关联多个图片/文档附件）
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS record_attachments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        record_id INTEGER NOT NULL,
+        file_path TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        file_size INTEGER DEFAULT 0,
+        mime_type TEXT DEFAULT '',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(record_id) REFERENCES records(id) ON DELETE CASCADE
+    )
+    ''')
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_record_attachments_record_id ON record_attachments (record_id)")
+
+    # 历史单附件幂等迁移至 record_attachments
+    cursor.execute('''
+        SELECT id, remark_attachment_path, remark_attachment_name, created_at
+        FROM records
+        WHERE remark_attachment_path IS NOT NULL AND TRIM(remark_attachment_path) != ''
+    ''')
+    for rec_id, att_path, att_name, rec_created in cursor.fetchall():
+        cursor.execute(
+            "SELECT 1 FROM record_attachments WHERE record_id = ? AND file_path = ? LIMIT 1",
+            (rec_id, att_path),
+        )
+        if not cursor.fetchone():
+            disp_name = (att_name or '').strip() or os.path.basename(str(att_path))
+            managed = _managed_upload_path(att_path)
+            f_size = os.path.getsize(managed) if managed else 0
+            m_type = mimetypes.guess_type(disp_name)[0] or 'application/octet-stream'
+            cursor.execute(
+                """
+                INSERT INTO record_attachments (record_id, file_path, file_name, file_size, mime_type, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (rec_id, att_path, disp_name, f_size, m_type, rec_created or beijing_now().strftime("%Y-%m-%d %H:%M:%S")),
+            )
+
     # 答题记录表
     cursor.execute('''
     CREATE TABLE IF NOT EXISTS exam_records (
@@ -997,11 +1251,26 @@ def init_db():
         answered_count INTEGER NOT NULL,
         correct_count INTEGER NOT NULL,
         duration TEXT NOT NULL,
+        started_at DATETIME DEFAULT NULL,
+        signature_path TEXT DEFAULT NULL,
+        signed_at DATETIME DEFAULT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
     ''')
     try:
         cursor.execute("ALTER TABLE exam_records ADD COLUMN id_last6 TEXT DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass
+    try:
+        cursor.execute("ALTER TABLE exam_records ADD COLUMN started_at DATETIME DEFAULT NULL")
+    except sqlite3.OperationalError:
+        pass
+    try:
+        cursor.execute("ALTER TABLE exam_records ADD COLUMN signature_path TEXT DEFAULT NULL")
+    except sqlite3.OperationalError:
+        pass
+    try:
+        cursor.execute("ALTER TABLE exam_records ADD COLUMN signed_at DATETIME DEFAULT NULL")
     except sqlite3.OperationalError:
         pass
     
@@ -1103,6 +1372,7 @@ def init_db():
         remark TEXT DEFAULT '',
         remark_attachment_path TEXT DEFAULT NULL,
         remark_attachment_name TEXT DEFAULT '',
+        remark_attachments_json TEXT DEFAULT '',
         photo_path TEXT,
         id_card_img_path TEXT,
         status TEXT NOT NULL DEFAULT 'pending',
@@ -1122,6 +1392,10 @@ def init_db():
         pass
     try:
         cursor.execute("ALTER TABLE record_updates ADD COLUMN remark_attachment_name TEXT DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass
+    try:
+        cursor.execute("ALTER TABLE record_updates ADD COLUMN remark_attachments_json TEXT DEFAULT ''")
     except sqlite3.OperationalError:
         pass
     
@@ -1201,7 +1475,9 @@ async def protect_uploads(request, call_next):
         "/uploads/cards/",
         "/uploads/temp_ids/",
         "/uploads/temp_special_work_ocr/",
-        "/uploads/special_work_certificates/"
+        "/uploads/special_work_certificates/",
+        "/uploads/signatures/",
+        "/uploads/remark_attachments/"
     )
     if any(path.startswith(p) for p in protected_prefixes):
         token = request.query_params.get("token") or request.headers.get("authorization")
@@ -1542,57 +1818,253 @@ def delete_record(record_id: int = Form(...), admin = Depends(get_admin_user)):
     if admin['username'] == 'admin2':
         raise HTTPException(status_code=403, detail="该账户无删除权限")
     conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     
-    # 1. 获取照片路径，以便随后进行物理删除
-    cursor.execute("SELECT photo_path, special_work_cert_path, remark_attachment_path FROM records WHERE id = ?", (record_id,))
+    # 1. 获取关联路径，以便随后进行物理删除
+    cursor.execute("SELECT photo_path, special_work_cert_path, remark_attachment_path, word_path FROM records WHERE id = ?", (record_id,))
     row = cursor.fetchone()
     if not row:
         conn.close()
         raise HTTPException(status_code=404, detail="该人员记录不存在")
+
+    cursor.execute("SELECT file_path FROM record_attachments WHERE record_id = ?", (record_id,))
+    attachment_paths = [r['file_path'] for r in cursor.fetchall() if r['file_path']]
+    cursor.execute(
+        "SELECT photo_path, id_card_img_path, remark_attachment_path, remark_attachments_json FROM record_updates WHERE record_id = ?",
+        (record_id,),
+    )
+    update_rows = cursor.fetchall()
         
-    photo_path = row[0]
-    special_work_cert_path = row[1]
-    remark_attachment_path = row[2]
+    photo_path = row['photo_path']
+    special_work_cert_path = row['special_work_cert_path']
+    remark_attachment_path = row['remark_attachment_path']
+    word_path = row['word_path']
     
-    # 2. 从数据库删除记录
+    # 2. 从数据库删除记录及其从属表数据
+    cursor.execute("DELETE FROM record_attachments WHERE record_id = ?", (record_id,))
+    cursor.execute("DELETE FROM record_updates WHERE record_id = ?", (record_id,))
     cursor.execute("DELETE FROM records WHERE id = ?", (record_id,))
     conn.commit()
     conn.close()
     
-    # 3. 物理删除照片文件
-    if photo_path and os.path.exists(photo_path):
-        try:
-            os.remove(photo_path)
-        except Exception:
-            pass
-    if special_work_cert_path and os.path.exists(special_work_cert_path):
-        try:
-            os.remove(special_work_cert_path)
-        except Exception:
-            pass
+    # 3. 物理删除关联文件
+    for direct_path in (photo_path, special_work_cert_path):
+        if direct_path and os.path.exists(direct_path):
+            try:
+                os.remove(direct_path)
+            except Exception:
+                pass
+    _remove_managed_upload(word_path)
     _remove_managed_upload(remark_attachment_path)
+    for att_path in attachment_paths:
+        _remove_managed_upload(att_path)
+    for upd in update_rows:
+        for upd_path in (upd['id_card_img_path'], upd['remark_attachment_path']):
+            _remove_managed_upload(upd_path)
+        if upd['photo_path'] and upd['photo_path'] != photo_path and os.path.exists(upd['photo_path']):
+            try:
+                os.remove(upd['photo_path'])
+            except Exception:
+                pass
+        parsed_atts = _parse_update_attachments_json(
+            upd['remark_attachments_json'] if 'remark_attachments_json' in upd.keys() else ''
+        )
+        for added in parsed_atts.get('add', []):
+            if isinstance(added, dict) and added.get('path'):
+                _remove_managed_upload(added['path'])
             
     return {"code": 200, "message": "记录删除成功"}
 
 
-@app.get("/api/admin/records/{record_id}/remark-attachment")
-def download_record_remark_attachment(record_id: int, admin = Depends(get_admin_user)):
-    """Download a record's remark attachment through the admin-authenticated API."""
+def _resolve_user_from_token_or_header(token: Optional[str] = None, authorization: Optional[str] = None, require_admin: bool = False):
+    """兼容 URL ?token= 与 Authorization 请求头解析当前登录用户。"""
+    auth_token = token or authorization
+    if not auth_token:
+        raise HTTPException(status_code=401, detail="请重新登录")
+    token_info = verify_token(auth_token)
+    if not token_info:
+        raise HTTPException(status_code=401, detail="请重新登录")
+
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT remark_attachment_path, remark_attachment_name FROM records WHERE id = ?",
-            (record_id,)
+            "SELECT * FROM users WHERE id = ? AND username = ?",
+            (token_info.get("id"), token_info.get("username")),
         )
-        row = cursor.fetchone()
-    if not row or not row['remark_attachment_path']:
-        raise HTTPException(status_code=404, detail="该记录没有备注附件")
-    attachment_path = _managed_upload_path(row['remark_attachment_path'])
-    if not attachment_path:
-        raise HTTPException(status_code=404, detail="备注附件不存在或已被清理")
-    download_name = _safe_attachment_name(row['remark_attachment_name'] or os.path.basename(attachment_path))
-    return FileResponse(attachment_path, media_type="application/octet-stream", filename=download_name)
+        user = cursor.fetchone()
+    if not user:
+        raise HTTPException(status_code=401, detail="请重新登录")
+    if user['status'] != 'approved' and user['role'] != 'admin':
+        raise HTTPException(status_code=403, detail="账号尚未被审批通过，请耐心等待")
+    if require_admin and user['role'] != 'admin':
+        raise HTTPException(status_code=403, detail="无管理员权限")
+    return user
+
+
+def _check_admin_record_region_access(admin, record_row):
+    """子管理员仅可访问其授权区域内的人员记录与档案。"""
+    admin_region_raw = admin['region_auth'] if 'region_auth' in admin.keys() and admin['region_auth'] else ''
+    admin_region_list = _parse_region_list(admin_region_raw)
+    if not admin_region_list:
+        return
+    rec_region_raw = record_row['region_auth'] if 'region_auth' in record_row.keys() and record_row['region_auth'] else ''
+    rec_regions = _parse_region_list(rec_region_raw)
+    if not any(r in admin_region_list for r in rec_regions):
+        raise HTTPException(status_code=403, detail="无权访问非本区域的人员资料")
+
+
+@app.get("/api/admin/records/{record_id}/remark-attachment")
+def download_record_remark_attachment(
+    record_id: int,
+    attachment_id: Optional[int] = None,
+    inline: int = 0,
+    token: Optional[str] = None,
+    authorization: str = Header(None),
+):
+    """兼容旧版单附件下载并支持指定 attachment_id / inline 预览。"""
+    admin = _resolve_user_from_token_or_header(token, authorization, require_admin=True)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id, region_auth, remark_attachment_path, remark_attachment_name FROM records WHERE id = ?",
+            (record_id,),
+        )
+        rec = cursor.fetchone()
+        if not rec:
+            raise HTTPException(status_code=404, detail="该人员记录不存在")
+        _check_admin_record_region_access(admin, rec)
+
+        if attachment_id is not None:
+            cursor.execute(
+                "SELECT * FROM record_attachments WHERE id = ? AND record_id = ?",
+                (attachment_id, record_id),
+            )
+            att = cursor.fetchone()
+        else:
+            cursor.execute(
+                "SELECT * FROM record_attachments WHERE record_id = ? ORDER BY id ASC LIMIT 1",
+                (record_id,),
+            )
+            att = cursor.fetchone()
+
+    if att:
+        return _attachment_file_response(att['file_path'], att['file_name'], att['mime_type'], inline=inline)
+    if rec['remark_attachment_path']:
+        return _attachment_file_response(rec['remark_attachment_path'], rec['remark_attachment_name'], inline=inline)
+    raise HTTPException(status_code=404, detail="该记录没有备注附件")
+
+
+@app.get("/api/records/{record_id}/attachments/{attachment_id}")
+def get_client_or_admin_record_attachment(
+    record_id: int,
+    attachment_id: int,
+    inline: int = 0,
+    token: Optional[str] = None,
+    authorization: str = Header(None),
+):
+    """客户端（限本人记录）或管理员下载/在线预览多附件。"""
+    user = _resolve_user_from_token_or_header(token, authorization, require_admin=False)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, user_id, region_auth FROM records WHERE id = ?", (record_id,))
+        rec = cursor.fetchone()
+        if not rec:
+            raise HTTPException(status_code=404, detail="该人员记录不存在")
+        if user['role'] == 'admin':
+            _check_admin_record_region_access(user, rec)
+        elif int(rec['user_id']) != int(user['id']):
+            raise HTTPException(status_code=403, detail="无权查看或下载此记录的附件")
+
+        cursor.execute(
+            "SELECT * FROM record_attachments WHERE id = ? AND record_id = ?",
+            (attachment_id, record_id),
+        )
+        att = cursor.fetchone()
+    if not att:
+        raise HTTPException(status_code=404, detail="附件不存在")
+    return _attachment_file_response(att['file_path'], att['file_name'], att['mime_type'], inline=inline)
+
+
+@app.get("/api/admin/records/{record_id}/attachments/{attachment_id}")
+def get_admin_record_attachment(
+    record_id: int,
+    attachment_id: int,
+    inline: int = 0,
+    token: Optional[str] = None,
+    authorization: str = Header(None),
+):
+    """管理员下载或在线预览指定人员附件。"""
+    admin = _resolve_user_from_token_or_header(token, authorization, require_admin=True)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, region_auth FROM records WHERE id = ?", (record_id,))
+        rec = cursor.fetchone()
+        if not rec:
+            raise HTTPException(status_code=404, detail="该人员记录不存在")
+        _check_admin_record_region_access(admin, rec)
+
+        cursor.execute(
+            "SELECT * FROM record_attachments WHERE id = ? AND record_id = ?",
+            (attachment_id, record_id),
+        )
+        att = cursor.fetchone()
+    if not att:
+        raise HTTPException(status_code=404, detail="附件不存在")
+    return _attachment_file_response(att['file_path'], att['file_name'], att['mime_type'], inline=inline)
+
+
+@app.get("/api/admin/records/{record_id}/archive")
+def get_employee_archive_json(
+    record_id: int,
+    exam_record_id: Optional[int] = None,
+    admin = Depends(get_admin_user),
+):
+    """获取单人安全教育培训电子档案 JSON（适配单次考核流程）。"""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, region_auth FROM records WHERE id = ?", (record_id,))
+        rec = cursor.fetchone()
+        if not rec:
+            raise HTTPException(status_code=404, detail="该人员记录不存在")
+        _check_admin_record_region_access(admin, rec)
+        archive = build_employee_archive_data(
+            cursor, record_id, exam_record_id=exam_record_id, upload_dir=UPLOAD_DIR
+        )
+    if not archive:
+        raise HTTPException(status_code=404, detail="该人员记录不存在")
+    return {"code": 200, "data": archive_to_public_dict(archive)}
+
+
+@app.get("/api/admin/records/{record_id}/archive/pdf")
+def download_employee_archive_pdf(
+    record_id: int,
+    exam_record_id: Optional[int] = None,
+    token: Optional[str] = None,
+    authorization: str = Header(None),
+):
+    """导出单人安全教育培训档案 A4 PDF。"""
+    admin = _resolve_user_from_token_or_header(token, authorization, require_admin=True)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, region_auth FROM records WHERE id = ?", (record_id,))
+        rec = cursor.fetchone()
+        if not rec:
+            raise HTTPException(status_code=404, detail="该人员记录不存在")
+        _check_admin_record_region_access(admin, rec)
+        archive = build_employee_archive_data(
+            cursor, record_id, exam_record_id=exam_record_id, upload_dir=UPLOAD_DIR
+        )
+    if not archive:
+        raise HTTPException(status_code=404, detail="该人员记录不存在")
+    pdf_bytes = render_employee_archive_pdf(archive)
+    emp_name = safe_filename_part(archive.get("basic", {}).get("name") or f"员工{record_id}")
+    filename = f"{emp_name}_安全培训档案.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename*=utf-8''{urllib.parse.quote(filename)}"},
+    )
 
 
 # 管理员修改普通用户信息（仅管理员）
@@ -1881,6 +2353,7 @@ async def create_record(
     photo: UploadFile = File(...),
     special_work_certificate: UploadFile = File(None),
     special_work_certificate_ocr_source: UploadFile = File(None),
+    remark_attachments: Optional[List[UploadFile]] = File(None),
     remark_attachment: UploadFile = File(None),
     current_user = Depends(get_current_user)
 ):
@@ -1895,7 +2368,9 @@ async def create_record(
     remark = (remark or '').strip()
     if len(remark) > 1000:
         raise HTTPException(status_code=400, detail="备注不能超过1000个字符")
-    prepared_remark_attachment = await _prepare_remark_attachment(remark_attachment)
+    prepared_remark_attachments = await _prepare_remark_attachments(
+        _collect_upload_list(remark_attachments, remark_attachment)
+    )
 
     # 解析身份证
     gender, age = parse_id_card(id_card)
@@ -1955,7 +2430,10 @@ async def create_record(
             special_work_cert_path, special_work_certificate_ocr_source
         )
 
-    remark_attachment_path, remark_attachment_name = _store_remark_attachment(prepared_remark_attachment)
+    stored_attachments = _store_remark_attachments(prepared_remark_attachments)
+    remark_attachment_path = stored_attachments[0]['path'] if stored_attachments else None
+    remark_attachment_name = stored_attachments[0]['name'] if stored_attachments else ''
+    now_ts = beijing_now().strftime("%Y-%m-%d %H:%M:%S")
         
     # 插入记录
     conn = sqlite3.connect(DB_PATH)
@@ -1963,8 +2441,16 @@ async def create_record(
     cursor.execute('''
     INSERT INTO records (user_id, photo_path, name, nation, id_card, phone, address, job, education, region_auth, gender, age, company, remark, remark_attachment_path, remark_attachment_name, special_work_cert_path, special_work_ocr_data, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (current_user['id'], photo_path, name, nation, id_card, phone, address, job, education, region_auth, gender, age, current_user['company'].strip(), remark, remark_attachment_path, remark_attachment_name, special_work_cert_path, special_work_ocr_data, beijing_now().strftime("%Y-%m-%d %H:%M:%S")))
+    ''', (current_user['id'], photo_path, name, nation, id_card, phone, address, job, education, region_auth, gender, age, current_user['company'].strip(), remark, remark_attachment_path, remark_attachment_name, special_work_cert_path, special_work_ocr_data, now_ts))
     record_id = cursor.lastrowid
+    for att in stored_attachments:
+        cursor.execute(
+            """
+            INSERT INTO record_attachments (record_id, file_path, file_name, file_size, mime_type, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (record_id, att['path'], att['name'], att['size'], att['mime_type'], now_ts),
+        )
     conn.commit()
     conn.close()
     
@@ -2038,6 +2524,11 @@ def get_user_records(page: int = 1, name: str = None, current_user = Depends(get
     '''
     cursor.execute(query, params + [page_size, (page - 1) * page_size])
     records = [dict(row) for row in cursor.fetchall()]
+    att_map = _get_records_attachments_map(cursor, [r['id'] for r in records])
+    for rec in records:
+        atts = att_map.get(rec['id'], [])
+        rec['attachments'] = atts
+        rec['attachment_count'] = len(atts)
     conn.close()
     return {
         "code": 200,
@@ -2061,7 +2552,9 @@ async def update_record(
     region_auth: str = Form(""),
     remark: str = Form(""),
     id_card_img_path: str = Form(None),
+    delete_attachment_ids: str = Form(""),
     photo: UploadFile = File(None),
+    remark_attachments: Optional[List[UploadFile]] = File(None),
     remark_attachment: UploadFile = File(None),
     current_user = Depends(get_current_user)
 ):
@@ -2071,7 +2564,10 @@ async def update_record(
     remark = (remark or '').strip()
     if len(remark) > 1000:
         raise HTTPException(status_code=400, detail="备注不能超过1000个字符")
-    prepared_remark_attachment = await _prepare_remark_attachment(remark_attachment)
+    delete_ids = _parse_int_id_csv(delete_attachment_ids)
+    prepared_remark_attachments = await _prepare_remark_attachments(
+        _collect_upload_list(remark_attachments, remark_attachment)
+    )
 
     # 解析身份证
     gender, age = parse_id_card(id_card)
@@ -2086,6 +2582,14 @@ async def update_record(
     if not record:
         conn.close()
         raise HTTPException(status_code=403, detail="无权修改此记录，或记录不存在")
+
+    cursor.execute("SELECT id, file_path, file_name FROM record_attachments WHERE record_id = ? ORDER BY id ASC", (record_id,))
+    existing_atts = cursor.fetchall()
+    existing_id_set = {int(a['id']) for a in existing_atts}
+    valid_delete_ids = [i for i in delete_ids if i in existing_id_set]
+    if len(existing_atts) - len(valid_delete_ids) + len(prepared_remark_attachments) > REMARK_ATTACHMENT_MAX_COUNT:
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"单条记录最多允许保留 {REMARK_ATTACHMENT_MAX_COUNT} 个附件")
         
     # 判断是否创建超过一星期（7天）
     created_dt = datetime.strptime(record['created_at'], "%Y-%m-%d %H:%M:%S")
@@ -2114,18 +2618,24 @@ async def update_record(
         if safe_temp_id_path(id_card_img_path):
             temp_id_card_img_path = id_card_img_path
 
-        pending_remark_attachment_path, pending_remark_attachment_name = _store_remark_attachment(
-            prepared_remark_attachment, pending=True
+        pending_stored = _store_remark_attachments(prepared_remark_attachments, pending=True)
+        pending_remark_attachment_path = pending_stored[0]['path'] if pending_stored else None
+        pending_remark_attachment_name = pending_stored[0]['name'] if pending_stored else ''
+        remark_attachments_json = json.dumps(
+            {"add": pending_stored, "remove_ids": valid_delete_ids},
+            ensure_ascii=False,
         )
             
         # 4. 插入修改申请表
         cursor.execute('''
         INSERT INTO record_updates (
-            record_id, user_id, name, nation, id_card, phone, address, job, education, region_auth, remark, remark_attachment_path, remark_attachment_name, photo_path, id_card_img_path, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+            record_id, user_id, name, nation, id_card, phone, address, job, education, region_auth, remark, remark_attachment_path, remark_attachment_name, remark_attachments_json, photo_path, id_card_img_path, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
         ''', (
             record_id, current_user['id'], name.strip(), nation.strip(), id_card.strip(), phone.strip(),
-            address.strip(), job.strip(), education.strip(), region_auth.strip(), remark, pending_remark_attachment_path, pending_remark_attachment_name, temp_photo_path, temp_id_card_img_path,
+            address.strip(), job.strip(), education.strip(), region_auth.strip(), remark,
+            pending_remark_attachment_path, pending_remark_attachment_name, remark_attachments_json,
+            temp_photo_path, temp_id_card_img_path,
             beijing_now().strftime("%Y-%m-%d %H:%M:%S")
         ))
         conn.commit()
@@ -2133,15 +2643,23 @@ async def update_record(
         return {"code": 200, "message": "信息修改申请已提交，等待管理员审批", "pending_approval": True}
 
     photo_path = record['photo_path']
-    remark_attachment_path = record['remark_attachment_path']
-    remark_attachment_name = record['remark_attachment_name'] or ''
-    old_remark_attachment_to_delete = None
-    if prepared_remark_attachment:
-        new_remark_attachment_path, new_remark_attachment_name = _store_remark_attachment(prepared_remark_attachment)
-        remark_attachment_path = new_remark_attachment_path
-        remark_attachment_name = new_remark_attachment_name
-        if record['remark_attachment_path'] and record['remark_attachment_path'] != new_remark_attachment_path:
-            old_remark_attachment_to_delete = record['remark_attachment_path']
+    stored_new_attachments = _store_remark_attachments(prepared_remark_attachments)
+    old_remark_attachments_to_delete = [a['file_path'] for a in existing_atts if int(a['id']) in valid_delete_ids]
+    if valid_delete_ids:
+        placeholders = ','.join('?' for _ in valid_delete_ids)
+        cursor.execute(
+            f"DELETE FROM record_attachments WHERE record_id = ? AND id IN ({placeholders})",
+            [record_id] + valid_delete_ids,
+        )
+    att_now = beijing_now().strftime("%Y-%m-%d %H:%M:%S")
+    for att in stored_new_attachments:
+        cursor.execute(
+            """
+            INSERT INTO record_attachments (record_id, file_path, file_name, file_size, mime_type, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (record_id, att['path'], att['name'], att['size'], att['mime_type'], att_now),
+        )
     if photo and photo.filename:
         # 保存新照片
         file_ext = os.path.splitext(photo.filename)[1]
@@ -2204,14 +2722,15 @@ async def update_record(
             
     cursor.execute('''
     UPDATE records 
-    SET name = ?, nation = ?, id_card = ?, phone = ?, address = ?, job = ?, education = ?, region_auth = ?, remark = ?, remark_attachment_path = ?, remark_attachment_name = ?, gender = ?, age = ?, photo_path = ?, word_path = ?
+    SET name = ?, nation = ?, id_card = ?, phone = ?, address = ?, job = ?, education = ?, region_auth = ?, remark = ?, gender = ?, age = ?, photo_path = ?, word_path = ?
     WHERE id = ? AND user_id = ?
-    ''', (name, nation, id_card, phone, address, job, education, region_auth, remark, remark_attachment_path, remark_attachment_name, gender, age, photo_path, new_word_path, record_id, current_user['id']))
+    ''', (name, nation, id_card, phone, address, job, education, region_auth, remark, gender, age, photo_path, new_word_path, record_id, current_user['id']))
+    _sync_legacy_remark_attachment_columns(cursor, record_id)
     
     conn.commit()
     conn.close()
-    if old_remark_attachment_to_delete:
-        _remove_managed_upload(old_remark_attachment_to_delete)
+    for old_path in old_remark_attachments_to_delete:
+        _remove_managed_upload(old_path)
     return {"code": 200, "message": "信息修改成功！"}
 
 # 管理员修改培训人员记录（无权属检查）
@@ -2228,7 +2747,10 @@ async def admin_update_record(
     region_auth: str = Form(""),
     remark: str = Form(""),
     id_card_img_path: str = Form(None),
+    delete_attachment_ids: str = Form(""),
     photo: UploadFile = File(None),
+    remark_attachments: Optional[List[UploadFile]] = File(None),
+    remark_attachment: UploadFile = File(None),
     admin = Depends(get_admin_user)
 ):
     if not validate_id_card(id_card):
@@ -2237,6 +2759,10 @@ async def admin_update_record(
     remark = (remark or '').strip()
     if len(remark) > 1000:
         raise HTTPException(status_code=400, detail="备注不能超过1000个字符")
+    delete_ids = _parse_int_id_csv(delete_attachment_ids)
+    prepared_remark_attachments = await _prepare_remark_attachments(
+        _collect_upload_list(remark_attachments, remark_attachment)
+    )
 
     # 解析身份证
     gender, age = parse_id_card(id_card)
@@ -2251,6 +2777,32 @@ async def admin_update_record(
     if not record:
         conn.close()
         raise HTTPException(status_code=404, detail="该人员记录不存在")
+
+    cursor.execute("SELECT id, file_path FROM record_attachments WHERE record_id = ? ORDER BY id ASC", (record_id,))
+    existing_atts = cursor.fetchall()
+    existing_id_set = {int(a['id']) for a in existing_atts}
+    valid_delete_ids = [i for i in delete_ids if i in existing_id_set]
+    if len(existing_atts) - len(valid_delete_ids) + len(prepared_remark_attachments) > REMARK_ATTACHMENT_MAX_COUNT:
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"单条记录最多允许保留 {REMARK_ATTACHMENT_MAX_COUNT} 个附件")
+
+    stored_new_attachments = _store_remark_attachments(prepared_remark_attachments)
+    old_remark_attachments_to_delete = [a['file_path'] for a in existing_atts if int(a['id']) in valid_delete_ids]
+    if valid_delete_ids:
+        placeholders = ','.join('?' for _ in valid_delete_ids)
+        cursor.execute(
+            f"DELETE FROM record_attachments WHERE record_id = ? AND id IN ({placeholders})",
+            [record_id] + valid_delete_ids,
+        )
+    att_now = beijing_now().strftime("%Y-%m-%d %H:%M:%S")
+    for att in stored_new_attachments:
+        cursor.execute(
+            """
+            INSERT INTO record_attachments (record_id, file_path, file_name, file_size, mime_type, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (record_id, att['path'], att['name'], att['size'], att['mime_type'], att_now),
+        )
         
     photo_path = record['photo_path']
     if photo and photo.filename:
@@ -2320,9 +2872,12 @@ async def admin_update_record(
     SET name = ?, nation = ?, id_card = ?, phone = ?, address = ?, job = ?, education = ?, region_auth = ?, remark = ?, gender = ?, age = ?, photo_path = ?, word_path = ?
     WHERE id = ?
     ''', (name, nation, id_card, phone, address, job, education, region_auth, remark, gender, age, photo_path, new_word_path, record_id))
+    _sync_legacy_remark_attachment_columns(cursor, record_id)
     
     conn.commit()
     conn.close()
+    for old_path in old_remark_attachments_to_delete:
+        _remove_managed_upload(old_path)
     return {"code": 200, "message": "管理员修改记录成功！"}
 
 # 获取所有已审核通过且未删除用户的单位列表（去重，仅管理员）
@@ -2399,33 +2954,83 @@ def _region_match_conditions(column: str, region_list: list):
     conds = [f"',' || IFNULL({column}, '') || ',' LIKE '%,' || ? || ',%'" for _ in region_list]
     return "(" + " OR ".join(conds) + ")", list(region_list)
 
-# 查看所有已录入的信息（仅管理员，支持日期、单位、关键字、特殊工种与区域筛选）
-@app.get("/api/admin/records")
-def get_all_records(start_date: str = None, end_date: str = None, company: str = None, name: str = None, special_work: bool = False, regions: str = None, page: int = 1, limit: int = 20, admin = Depends(get_admin_user)):
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    cursor = conn.cursor()
-    
+def _enrich_records_metadata(cursor, records: list):
+    """批量补全培训记录的多附件列表与最近考核/签字状态，避免 N+1 查询。"""
+    if not records:
+        return
+    att_map = _get_records_attachments_map(cursor, [r['id'] for r in records])
+    record_names = sorted({str(r.get('name') or '').strip() for r in records if str(r.get('name') or '').strip()})
+    exams_by_name = defaultdict(list)
+    if record_names:
+        name_placeholders = ','.join('?' for _ in record_names)
+        cursor.execute(
+            f"""
+            SELECT id, name, company, id_last6, exam_type, score, signature_path, signed_at, created_at
+            FROM exam_records
+            WHERE name IN ({name_placeholders})
+            ORDER BY created_at DESC, id DESC
+            """,
+            record_names,
+        )
+        for ex in cursor.fetchall():
+            exams_by_name[str(ex['name'] or '').strip()].append(ex)
+
+    for rec in records:
+        atts = att_map.get(rec['id'], [])
+        rec['attachments'] = atts
+        rec['attachment_count'] = len(atts)
+
+        id_card_val = str(rec.get('id_card') or '').strip()
+        id_last6 = id_card_val[-6:] if len(id_card_val) >= 6 else ''
+        rec_name = str(rec.get('name') or '').strip()
+        rec_company = str(rec.get('company') or '').strip()
+        matched_exams = []
+        for ex in exams_by_name.get(rec_name, []):
+            ex_last6 = str(ex['id_last6'] or '').strip()
+            if (ex_last6 and ex_last6 == id_last6) or (not ex_last6 and str(ex['company'] or '').strip() == rec_company):
+                matched_exams.append(ex)
+
+        signed_passed = [
+            ex for ex in matched_exams
+            if int(ex['score'] or 0) >= EXAM_PASSING_SCORE and bool(_managed_upload_path(ex['signature_path']))
+        ]
+        passed_only = [ex for ex in matched_exams if int(ex['score'] or 0) >= EXAM_PASSING_SCORE]
+        selected_exam = signed_passed[0] if signed_passed else (passed_only[0] if passed_only else (matched_exams[0] if matched_exams else None))
+
+        rec['is_exam_passed'] = 1 if (passed_only or rec.get('is_exam_passed')) else 0
+        rec['is_exam_signed'] = 1 if signed_passed else 0
+        rec['latest_exam_id'] = int(selected_exam['id']) if selected_exam else None
+        rec['latest_exam_score'] = int(selected_exam['score']) if selected_exam and selected_exam['score'] is not None else None
+        rec['latest_exam_type'] = (selected_exam['exam_type'] or '') if selected_exam else ''
+        rec['latest_exam_signed_at'] = ((signed_passed[0]['signed_at'] if signed_passed else (selected_exam['signed_at'] if selected_exam else '')) or '')
+
+
+def _build_admin_record_filter_clauses(
+    admin,
+    start_date: str = None,
+    end_date: str = None,
+    company: str = None,
+    name: str = None,
+    special_work: bool = False,
+    regions: str = None,
+):
+    """构建管理端人员查询/导出共用的 WHERE 子句与参数，强制应用区域权限交集。"""
     conditions = []
     params = []
-    
-    # 区域筛选 + 管理端账号区域权限（取交集）
-    # 账号权限为空 → 不限制；非空 → 只能在权限区域内查看
-    admin_region_list = _parse_region_list(admin['region_auth'] if admin['region_auth'] else '')
+
+    admin_region_list = _parse_region_list(admin['region_auth'] if 'region_auth' in admin.keys() and admin['region_auth'] else '')
     filter_region_list = _parse_region_list(regions or '')
-    
+
     if admin_region_list:
         if filter_region_list:
-            # 筛选项与账号权限取交集
             effective_regions = [r for r in filter_region_list if r in admin_region_list]
             if not effective_regions:
-                # 交集为空：任何区域都不满足，强制无结果
                 conditions.append("1 = 0")
         else:
             effective_regions = admin_region_list
     else:
         effective_regions = filter_region_list
-    
+
     if effective_regions:
         region_sql, region_params = _region_match_conditions('r.region_auth', effective_regions)
         if region_sql:
@@ -2435,30 +3040,46 @@ def get_all_records(start_date: str = None, end_date: str = None, company: str =
     if company and company.strip():
         conditions.append("r.company = ?")
         params.append(company.strip())
-        
+
     if name and name.strip():
-        # 管理端移动搜索框：姓名、单位、身份证和手机号均可检索。
         keyword = f"%{name.strip()}%"
         conditions.append("(r.name LIKE ? OR r.company LIKE ? OR r.id_card LIKE ? OR r.phone LIKE ?)")
         params.extend([keyword, keyword, keyword, keyword])
 
     if special_work:
-        # 特殊工种统一按岗位名称归类，前后空格不影响筛选结果。
         special_work_jobs = ("电工", "电焊工", "塔吊司机", "吊车司机", "信号工", "电梯司机")
         placeholders = ", ".join("?" for _ in special_work_jobs)
         conditions.append(f"TRIM(COALESCE(r.job, '')) IN ({placeholders})")
         params.extend(special_work_jobs)
-    
+
     start = start_date.strip() if start_date and start_date.strip() else None
     end = end_date.strip() if end_date and end_date.strip() else None
-    
     if start:
         conditions.append("substr(r.created_at, 1, 10) >= ?")
         params.append(start)
-        
     if end:
         conditions.append("substr(r.created_at, 1, 10) <= ?")
         params.append(end)
+
+    return conditions, params
+
+
+# 查看所有已录入的信息（仅管理员，支持日期、单位、关键字、特殊工种与区域筛选）
+@app.get("/api/admin/records")
+def get_all_records(start_date: str = None, end_date: str = None, company: str = None, name: str = None, special_work: bool = False, regions: str = None, page: int = 1, limit: int = 20, admin = Depends(get_admin_user)):
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    conditions, params = _build_admin_record_filter_clauses(
+        admin,
+        start_date=start_date,
+        end_date=end_date,
+        company=company,
+        name=name,
+        special_work=special_work,
+        regions=regions,
+    )
         
     where_clause = ""
     if conditions:
@@ -2518,6 +3139,7 @@ def get_all_records(start_date: str = None, end_date: str = None, company: str =
         cursor.execute(query, params)
         
     records = [dict(row) for row in cursor.fetchall()]
+    _enrich_records_metadata(cursor, records)
     conn.close()
     return {
         "code": 200, 
@@ -2526,6 +3148,66 @@ def get_all_records(start_date: str = None, end_date: str = None, company: str =
         "page": page,
         "limit": limit
     }
+
+
+@app.get("/api/admin/export/archives")
+def export_employee_archives_zip(
+    ids: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    company: Optional[str] = None,
+    name: Optional[str] = None,
+    regions: Optional[str] = None,
+    special_work: bool = False,
+    token: Optional[str] = None,
+    authorization: str = Header(None),
+):
+    """批量导出员工安全培训档案 PDF 压缩包（支持勾选 ids 或当前筛选条件）。"""
+    admin = _resolve_user_from_token_or_header(token, authorization, require_admin=True)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        conditions, params = _build_admin_record_filter_clauses(
+            admin,
+            start_date=start_date,
+            end_date=end_date,
+            company=company,
+            name=name,
+            special_work=special_work,
+            regions=regions,
+        )
+        if ids and ids.strip():
+            id_list = parse_id_list(ids)
+            placeholders = ','.join('?' for _ in id_list)
+            conditions.append(f"r.id IN ({placeholders})")
+            params.extend(id_list)
+
+        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        cursor.execute(
+            f"SELECT r.id FROM records r {where_clause} ORDER BY r.is_gate_downloaded ASC, r.created_at DESC",
+            params,
+        )
+        target_ids = [int(row['id']) for row in cursor.fetchall()]
+        if not target_ids:
+            raise HTTPException(status_code=404, detail="没有可导出的员工档案")
+
+        zip_buffer = io.BytesIO()
+        used_names = {}
+        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
+            for rec_id in target_ids:
+                archive = build_employee_archive_data(cursor, rec_id, upload_dir=UPLOAD_DIR)
+                if not archive:
+                    continue
+                pdf_bytes = render_employee_archive_pdf(archive)
+                emp_name = safe_filename_part(archive.get("basic", {}).get("name") or f"员工{rec_id}")
+                id_card_val = str(archive.get("basic", {}).get("id_card") or "")
+                tail = id_card_val[-6:] if len(id_card_val) >= 6 else str(rec_id)
+                base_name = f"{emp_name}_{tail}_安全培训档案"
+                count = used_names.get(base_name, 0)
+                used_names[base_name] = count + 1
+                pdf_name = f"{base_name}.pdf" if count == 0 else f"{base_name}_{count + 1}.pdf"
+                zf.writestr(pdf_name, pdf_bytes)
+
+    return _zip_download_response(zip_buffer.getvalue(), "员工安全培训档案汇总.zip")
 
 # 门禁导出 - 仅 CSV 导入表 (并更新已下载状态)
 @app.get("/api/admin/export/gate/csv")
@@ -3069,10 +3751,32 @@ def check_exam_eligibility(data: dict):
 
         passed = get_passing_exam_record(cursor, name, id_last6, exam_type)
         if passed:
+            sig_path = (passed['signature_path'] or '').strip() if 'signature_path' in passed.keys() else ''
+            if not _managed_upload_path(sig_path):
+                sign_token = generate_exam_sign_token(passed['id'], name, id_last6)
+                return {
+                    "code": 200,
+                    "allowed": False,
+                    "need_sign": True,
+                    "detail": f"您今天已在{exam_type}考试中取得{passed['score']}分（已合格），请完成手写签字确认",
+                    "data": {
+                        "exam_record_id": passed['id'],
+                        "sign_token": sign_token,
+                        "name": passed['name'],
+                        "company": passed['company'],
+                        "exam_type": passed['exam_type'],
+                        "score": passed['score'],
+                        "answered_count": passed['answered_count'],
+                        "correct_count": passed['correct_count'],
+                        "duration": passed['duration'],
+                        "created_at": passed['created_at'],
+                    },
+                }
             return {
                 "code": 200,
                 "allowed": False,
-                "detail": f"您今天已在{exam_type}考试中取得{passed['score']}分，已合格，无需重复答题"
+                "need_sign": False,
+                "detail": f"您今天已在{exam_type}考试中取得{passed['score']}分并完成签字，无需重复答题"
             }
         return {"code": 200, "allowed": True}
     finally:
@@ -3132,6 +3836,7 @@ def get_record_updates(admin = Depends(get_admin_user)):
             ru.name as new_name, ru.nation as new_nation, ru.id_card as new_id_card, ru.phone as new_phone,
             ru.address as new_address, ru.job as new_job, ru.education as new_education, ru.region_auth as new_region_auth, ru.remark as new_remark,
             ru.remark_attachment_name as new_remark_attachment_name,
+            ru.remark_attachments_json as new_remark_attachments_json,
             ru.photo_path as new_photo_path, ru.id_card_img_path as new_id_card_img_path,
             r.name as old_name, r.nation as old_nation, r.id_card as old_id_card, r.phone as old_phone,
             r.address as old_address, r.job as old_job, r.education as old_education, r.region_auth as old_region_auth, r.remark as old_remark,
@@ -3144,6 +3849,18 @@ def get_record_updates(admin = Depends(get_admin_user)):
         ORDER BY CASE WHEN ru.status='pending' THEN 0 ELSE 1 END, ru.created_at DESC
     ''')
     updates = [dict(row) for row in cursor.fetchall()]
+    att_map = _get_records_attachments_map(cursor, [u['record_id'] for u in updates if u.get('record_id')])
+    for item in updates:
+        old_atts = att_map.get(item['record_id'], [])
+        old_by_id = {a['id']: a for a in old_atts}
+        parsed = _parse_update_attachments_json(item.pop('new_remark_attachments_json', '') or '')
+        added_names = [a.get('name') or '' for a in parsed.get('add', []) if isinstance(a, dict) and a.get('name')]
+        if not added_names and item.get('new_remark_attachment_name'):
+            added_names = [item['new_remark_attachment_name']]
+        removed_names = [old_by_id[rid]['name'] for rid in parsed.get('remove_ids', []) if rid in old_by_id]
+        item['old_attachments'] = old_atts
+        item['new_attachments_added'] = added_names
+        item['removed_attachment_names'] = removed_names
     conn.close()
     return {"code": 200, "data": updates}
 
@@ -3193,17 +3910,51 @@ def approve_record_update(update_id: int, admin = Depends(get_admin_user)):
                 try: os.remove(record['photo_path'])
                 except: pass
 
-    final_remark_attachment_path = record['remark_attachment_path']
-    final_remark_attachment_name = record['remark_attachment_name'] or ''
-    old_remark_attachment_to_delete = None
-    pending_remark_attachment_path = update_req['remark_attachment_path']
-    if pending_remark_attachment_path:
-        promoted_attachment_path = _promote_pending_remark_attachment(pending_remark_attachment_path)
-        if promoted_attachment_path:
-            final_remark_attachment_path = promoted_attachment_path
-            final_remark_attachment_name = update_req['remark_attachment_name'] or os.path.basename(promoted_attachment_path)
-            if record['remark_attachment_path'] and record['remark_attachment_path'] != promoted_attachment_path:
-                old_remark_attachment_to_delete = record['remark_attachment_path']
+    old_remark_attachments_to_delete = []
+    parsed_atts = _parse_update_attachments_json(
+        update_req['remark_attachments_json'] if 'remark_attachments_json' in update_req.keys() else ''
+    )
+    cursor.execute("SELECT id, file_path FROM record_attachments WHERE record_id = ?", (record_id,))
+    existing_att_map = {int(row['id']): row['file_path'] for row in cursor.fetchall()}
+    valid_remove_ids = [rid for rid in parsed_atts.get('remove_ids', []) if rid in existing_att_map]
+    if valid_remove_ids:
+        old_remark_attachments_to_delete.extend(existing_att_map[rid] for rid in valid_remove_ids)
+        placeholders = ','.join('?' for _ in valid_remove_ids)
+        cursor.execute(
+            f"DELETE FROM record_attachments WHERE record_id = ? AND id IN ({placeholders})",
+            [record_id] + valid_remove_ids,
+        )
+
+    pending_add_items = list(parsed_atts.get('add') or [])
+    if not pending_add_items and update_req['remark_attachment_path']:
+        pending_add_items = [{
+            "path": update_req['remark_attachment_path'],
+            "name": update_req['remark_attachment_name'] or os.path.basename(str(update_req['remark_attachment_path'])),
+            "size": 0,
+            "mime_type": "",
+        }]
+
+    att_now = beijing_now().strftime("%Y-%m-%d %H:%M:%S")
+    for item in pending_add_items:
+        if not isinstance(item, dict) or not item.get('path'):
+            continue
+        promoted_path = _promote_pending_remark_attachment(item['path'])
+        if not promoted_path:
+            continue
+        disp_name = _safe_attachment_name(item.get('name') or os.path.basename(promoted_path))
+        f_size = int(item.get('size') or 0)
+        if not f_size:
+            managed_file = _managed_upload_path(promoted_path)
+            if managed_file:
+                f_size = os.path.getsize(managed_file)
+        m_type = item.get('mime_type') or mimetypes.guess_type(disp_name)[0] or 'application/octet-stream'
+        cursor.execute(
+            """
+            INSERT INTO record_attachments (record_id, file_path, file_name, file_size, mime_type, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (record_id, promoted_path, disp_name, f_size, m_type, att_now),
+        )
                 
     # 处理新身份证裁剪图片的转正
     new_id_card = update_req['id_card']
@@ -3246,21 +3997,22 @@ def approve_record_update(update_id: int, admin = Depends(get_admin_user)):
     # 更新 records 记录
     cursor.execute('''
         UPDATE records 
-        SET name = ?, nation = ?, id_card = ?, phone = ?, address = ?, job = ?, education = ?, region_auth = ?, remark = ?, remark_attachment_path = ?, remark_attachment_name = ?, gender = ?, age = ?, photo_path = ?, word_path = ?
+        SET name = ?, nation = ?, id_card = ?, phone = ?, address = ?, job = ?, education = ?, region_auth = ?, remark = ?, gender = ?, age = ?, photo_path = ?, word_path = ?
         WHERE id = ?
     ''', (
         update_req['name'], update_req['nation'], new_id_card, update_req['phone'], update_req['address'],
-        update_req['job'], update_req['education'], update_req['region_auth'], update_req['remark'], final_remark_attachment_path, final_remark_attachment_name, gender, age, final_photo_path, new_word_path,
+        update_req['job'], update_req['education'], update_req['region_auth'], update_req['remark'], gender, age, final_photo_path, new_word_path,
         record_id
     ))
+    _sync_legacy_remark_attachment_columns(cursor, record_id)
     
     # 更新申请状态
     cursor.execute("UPDATE record_updates SET status = 'approved' WHERE id = ?", (update_id,))
     
     conn.commit()
     conn.close()
-    if old_remark_attachment_to_delete:
-        _remove_managed_upload(old_remark_attachment_to_delete)
+    for old_path in old_remark_attachments_to_delete:
+        _remove_managed_upload(old_path)
     return {"code": 200, "message": "审批已通过，人员信息已更新"}
 
 # 3. 拒绝人员信息修改申请（管理员）
@@ -3297,6 +4049,12 @@ def reject_record_update(update_id: int, admin = Depends(get_admin_user)):
         try: os.remove(temp_id_card_img_path)
         except: pass
     _remove_managed_upload(update_req['remark_attachment_path'])
+    parsed_atts = _parse_update_attachments_json(
+        update_req['remark_attachments_json'] if 'remark_attachments_json' in update_req.keys() else ''
+    )
+    for added in parsed_atts.get('add', []):
+        if isinstance(added, dict) and added.get('path'):
+            _remove_managed_upload(added['path'])
         
     cursor.execute("UPDATE record_updates SET status = 'rejected' WHERE id = ?", (update_id,))
     conn.commit()
@@ -3390,6 +4148,7 @@ def save_exam_record(data: dict):
         id_last6 = (data.get('id_last6') or '').strip()
         exam_type = data.get('exam_type')
         duration = data.get('duration')
+        started_at = (data.get('started_at') or '').strip()[:32] or None
         user_answers = data.get('answers', [])  # 格式: [{"question": "xxx", "user_answer": "对/错"}]
 
         if not name or not exam_type or len(id_last6) != 6:
@@ -3473,10 +4232,11 @@ def save_exam_record(data: dict):
         # （export_excel 已 ORDER BY created_at DESC LIMIT 1）。
 
         # 插入答题记录
+        created_at_str = beijing_now().strftime("%Y-%m-%d %H:%M:%S")
         cursor.execute('''
-            INSERT INTO exam_records (name, company, id_last6, exam_type, score, answered_count, correct_count, duration, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (name, company, id_last6, exam_type, score, answered_count, correct_count, duration, beijing_now().strftime("%Y-%m-%d %H:%M:%S")))
+            INSERT INTO exam_records (name, company, id_last6, exam_type, score, answered_count, correct_count, duration, started_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (name, company, id_last6, exam_type, score, answered_count, correct_count, duration, started_at, created_at_str))
 
         record_id = cursor.lastrowid
 
@@ -3490,14 +4250,27 @@ def save_exam_record(data: dict):
         conn.commit()
         conn.close()
 
+        is_passed = score >= EXAM_PASSING_SCORE
+        sign_token = generate_exam_sign_token(record_id, name, id_last6) if is_passed else ""
+
         return {
             "code": 200,
             "message": "答题记录保存成功",
             "data": {
+                "exam_record_id": record_id,
+                "name": name,
+                "company": company,
+                "exam_type": exam_type,
+                "duration": duration,
                 "score": score,
                 "correct_count": correct_count,
                 "answered_count": answered_count,
-                "total_count": total_questions
+                "total_count": total_questions,
+                "passed": is_passed,
+                "need_sign": is_passed,
+                "signed": False,
+                "sign_token": sign_token,
+                "created_at": created_at_str,
             }
         }
     except HTTPException:
@@ -3517,6 +4290,108 @@ def save_exam_record(data: dict):
             except Exception:
                 pass
         raise HTTPException(status_code=500, detail="保存答题记录与后端判分失败")
+
+
+@app.post("/api/exam/sign")
+def sign_exam_record(data: dict):
+    """考核合格后提交手写签名，校验笔迹非空并落盘透明 PNG。"""
+    try:
+        exam_record_id = int(data.get('exam_record_id') or 0)
+    except (TypeError, ValueError):
+        exam_record_id = 0
+    sign_token = (data.get('sign_token') or '').strip()
+    signature_data = (data.get('signature_data') or '').strip()
+
+    if exam_record_id <= 0 or not sign_token or not signature_data:
+        raise HTTPException(status_code=400, detail="缺少签字参数")
+
+    token_info = verify_exam_sign_token(sign_token, exam_record_id)
+    if not token_info:
+        raise HTTPException(status_code=403, detail="签字凭证无效或已过期，请重新验证后补签")
+
+    if ',' not in signature_data or not signature_data.lower().startswith('data:image/'):
+        raise HTTPException(status_code=400, detail="签名图片格式不正确")
+    header, b64_payload = signature_data.split(',', 1)
+    if 'base64' not in header.lower():
+        raise HTTPException(status_code=400, detail="签名编码格式不正确")
+    try:
+        raw_bytes = base64.b64decode(b64_payload, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="签名图片解码失败")
+    if len(raw_bytes) == 0 or len(raw_bytes) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="签名图片体积异常或超过 2MB 限制")
+
+    try:
+        img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
+        arr = np.array(img)
+    except Exception:
+        raise HTTPException(status_code=400, detail="无法识别签名图片内容")
+
+    # 同时兼容白底黑字与透明底黑字画布：有效笔迹要求 alpha > 20 且非纯白
+    alpha = arr[:, :, 3]
+    min_rgb = np.min(arr[:, :, :3], axis=2)
+    ink_mask = (alpha > 20) & (min_rgb < 240)
+    ink_pixels = int(np.count_nonzero(ink_mask))
+    if ink_pixels < 40:
+        raise HTTPException(status_code=400, detail="请工整手写您的姓名后再确认提交")
+
+    # 清除白底为透明背景，裁切至笔迹范围并保留适度边距
+    arr[~ink_mask, 3] = 0
+    ys, xs = np.where(ink_mask)
+    h, w = arr.shape[:2]
+    pad = 12
+    x0 = max(0, int(xs.min()) - pad)
+    y0 = max(0, int(ys.min()) - pad)
+    x1 = min(w, int(xs.max()) + pad + 1)
+    y1 = min(h, int(ys.max()) + pad + 1)
+    clean_img = Image.fromarray(arr[y0:y1, x0:x1], mode="RGBA")
+    if clean_img.width > 800:
+        new_height = max(1, round(clean_img.height * (800 / clean_img.width)))
+        clean_img = clean_img.resize((800, new_height), Image.Resampling.LANCZOS)
+
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM exam_records WHERE id = ?", (exam_record_id,))
+        exam_row = cursor.fetchone()
+        if not exam_row:
+            raise HTTPException(status_code=404, detail="未找到对应的考试记录")
+        if int(exam_row['score'] or 0) < EXAM_PASSING_SCORE:
+            raise HTTPException(status_code=400, detail="该次考试尚未达到合格分数线，无需签字")
+        if str(exam_row['name'] or '').strip() != token_info['name'] or (
+            str(exam_row['id_last6'] or '').strip() and str(exam_row['id_last6'] or '').strip() != token_info['id_last6']
+        ):
+            raise HTTPException(status_code=403, detail="考生身份与签字凭证不一致")
+
+        os.makedirs(SIGNATURES_DIR, exist_ok=True)
+        filename = f"sign_{exam_record_id}_{uuid.uuid4().hex[:12]}.png"
+        sig_path = os.path.join(SIGNATURES_DIR, filename).replace('\\', '/')
+        clean_img.save(sig_path, format="PNG")
+        signed_at = beijing_now().strftime("%Y-%m-%d %H:%M:%S")
+        old_sig = exam_row['signature_path']
+
+        cursor.execute(
+            "UPDATE exam_records SET signature_path = ?, signed_at = ? WHERE id = ?",
+            (sig_path, signed_at, exam_record_id),
+        )
+        conn.commit()
+        if old_sig and old_sig != sig_path:
+            _remove_managed_upload(old_sig)
+
+        return {
+            "code": 200,
+            "message": "手写签字确认成功",
+            "data": {
+                "exam_record_id": exam_record_id,
+                "signed": True,
+                "signed_at": signed_at,
+                "signature_url": f"/{sig_path}",
+            },
+        }
+    finally:
+        conn.close()
+
 
 # 获取答题记录列表（管理员权限）
 @app.get("/api/admin/exam_records")
@@ -3550,18 +4425,30 @@ def get_exam_records(company: str = '', exam_type: str = '', name: str = '',
         
         grouped = {}
         for r in records:
+            is_passed = 1 if int(r['score'] or 0) >= EXAM_PASSING_SCORE else 0
+            sig_path = (r['signature_path'] or '').strip() if 'signature_path' in r.keys() else ''
+            has_sig = bool(_managed_upload_path(sig_path))
+            is_signed = 1 if has_sig else 0
+            signed_at = (r['signed_at'] or '') if 'signed_at' in r.keys() else ''
+            signature_url = f"/{sig_path.replace(os.sep, '/')}" if has_sig else ''
+            id_last6_val = (r['id_last6'] or '') if 'id_last6' in r.keys() else ''
             key = (r['name'], r['company'], r['exam_type'])
             if key not in grouped:
                 grouped[key] = {
                     "id": r['id'],
                     "name": r['name'],
                     "company": r['company'],
+                    "id_last6": id_last6_val,
                     "exam_type": r['exam_type'],
                     "score": r['score'],
                     "answered_count": r['answered_count'],
                     "correct_count": r['correct_count'],
                     "duration": r['duration'],
                     "created_at": r['created_at'],
+                    "is_passed": is_passed,
+                    "is_signed": is_signed,
+                    "signed_at": signed_at,
+                    "signature_url": signature_url,
                     "history": []
                 }
             grouped[key]["history"].append({
@@ -3570,7 +4457,11 @@ def get_exam_records(company: str = '', exam_type: str = '', name: str = '',
                 "answered_count": r['answered_count'],
                 "correct_count": r['correct_count'],
                 "duration": r['duration'],
-                "created_at": r['created_at']
+                "created_at": r['created_at'],
+                "is_passed": is_passed,
+                "is_signed": is_signed,
+                "signed_at": signed_at,
+                "signature_url": signature_url,
             })
             
         grouped_list = list(grouped.values())
@@ -3623,6 +4514,28 @@ def get_exam_record_detail(record_id: int, current_user = Depends(get_admin_user
                 "correct_answer": d['correct_answer'],
                 "is_correct": d['is_correct']
             })
+
+        ex_last6 = (record['id_last6'] or '').strip() if 'id_last6' in record.keys() else ''
+        matched_record_id = None
+        if ex_last6:
+            cursor.execute(
+                "SELECT id FROM records WHERE name = ? AND SUBSTR(id_card, -6) = ? ORDER BY created_at DESC, id DESC LIMIT 1",
+                (record['name'], ex_last6),
+            )
+            matched_row = cursor.fetchone()
+            if matched_row:
+                matched_record_id = int(matched_row['id'])
+        if matched_record_id is None:
+            cursor.execute(
+                "SELECT id FROM records WHERE name = ? AND company = ? ORDER BY created_at DESC, id DESC LIMIT 1",
+                (record['name'], record['company']),
+            )
+            matched_row = cursor.fetchone()
+            if matched_row:
+                matched_record_id = int(matched_row['id'])
+
+        sig_path = (record['signature_path'] or '').strip() if 'signature_path' in record.keys() else ''
+        has_sig = bool(_managed_upload_path(sig_path))
         
         conn.close()
         
@@ -3630,12 +4543,19 @@ def get_exam_record_detail(record_id: int, current_user = Depends(get_admin_user
             "id": record['id'],
             "name": record['name'],
             "company": record['company'],
+            "id_last6": ex_last6,
             "exam_type": record['exam_type'],
             "score": record['score'],
             "answered_count": record['answered_count'],
             "correct_count": record['correct_count'],
             "duration": record['duration'],
+            "started_at": (record['started_at'] or '') if 'started_at' in record.keys() else '',
             "created_at": record['created_at'],
+            "is_passed": 1 if int(record['score'] or 0) >= EXAM_PASSING_SCORE else 0,
+            "is_signed": 1 if has_sig else 0,
+            "signed_at": (record['signed_at'] or '') if 'signed_at' in record.keys() else '',
+            "signature_url": f"/{sig_path.replace(os.sep, '/')}" if has_sig else '',
+            "matched_record_id": matched_record_id,
             "details": detail_list
         }}
     except HTTPException:
@@ -3648,7 +4568,7 @@ def get_exam_record_detail(record_id: int, current_user = Depends(get_admin_user
 @app.get("/api/admin/exam_records/{record_id}/download")
 def download_exam_record(record_id: int, admin = Depends(get_admin_user)):
     from docx import Document
-    from docx.shared import Pt, RGBColor
+    from docx.shared import Pt, RGBColor, Inches
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     import io
     import urllib.parse
@@ -3680,7 +4600,7 @@ def download_exam_record(record_id: int, admin = Depends(get_admin_user)):
     title.alignment = WD_ALIGN_PARAGRAPH.CENTER
     
     # 基本信息表格
-    table = doc.add_table(rows=3, cols=4)
+    table = doc.add_table(rows=4, cols=4)
     table.style = 'Table Grid'
     
     # 表格内容填充
@@ -3694,11 +4614,26 @@ def download_exam_record(record_id: int, admin = Depends(get_admin_user)):
     set_cell_text(0, 2, "工作单位", record['company'] or "暂无单位")
     set_cell_text(1, 0, "考试科目", record['exam_type'])
     
-    is_pass = record['score'] >= 90
+    is_pass = int(record['score'] or 0) >= EXAM_PASSING_SCORE
     set_cell_text(1, 2, "得分", f"{record['score']}分 ({'通过' if is_pass else '未通过'})")
     
     set_cell_text(2, 0, "答题用时", record['duration'])
     set_cell_text(2, 2, "提交时间", record['created_at'])
+
+    sig_fs = _managed_upload_path(record['signature_path'] if 'signature_path' in record.keys() else None)
+    signed_at_val = (record['signed_at'] or '') if 'signed_at' in record.keys() else ''
+    sign_label = "已手写签字确认" if sig_fs else ("待手写签字" if is_pass else "未达到签字线")
+    set_cell_text(3, 0, "签字状态", sign_label)
+    set_cell_text(3, 2, "签字时间", signed_at_val or "—")
+
+    if sig_fs:
+        sig_p = doc.add_paragraph()
+        sig_run = sig_p.add_run("考生手写签字确认：")
+        sig_run.bold = True
+        try:
+            doc.add_picture(sig_fs, width=Inches(2.2))
+        except Exception:
+            pass
     
     doc.add_paragraph() # 空行
     
@@ -3924,6 +4859,10 @@ def cleanup_storage(
             }
 
         date_filter = "substr(created_at, 1, 10) >= ? AND substr(created_at, 1, 10) <= ?"
+        cursor.execute(
+            f"DELETE FROM record_attachments WHERE record_id IN (SELECT id FROM records WHERE {date_filter})",
+            (start_date, end_date)
+        )
         cursor.execute(
             f"DELETE FROM record_updates WHERE record_id IN (SELECT id FROM records WHERE {date_filter})",
             (start_date, end_date)

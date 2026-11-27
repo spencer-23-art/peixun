@@ -4,9 +4,120 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>培训信息录入系统 - 个人信息录入</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=1.0.6">
+  <link rel="stylesheet" href="/static/css/style.css?v=1.0.7">
   <link rel="stylesheet" href="/static/css/mobile-app.css?v=1.0.0">
   <style>
+    /* 交互后校验与多附件卡片样式 */
+    .form-control:is(:user-invalid, .user-invalid-fallback) {
+      border-color: var(--danger-color, #ef4444) !important;
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2);
+    }
+    .attachment-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .attachment-list:empty {
+      display: none;
+    }
+    .attachment-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      min-width: 0;
+    }
+    .attachment-chip.is-deleted {
+      opacity: 0.48;
+      border-style: dashed;
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+    .attachment-chip.is-deleted .attachment-name {
+      text-decoration: line-through;
+    }
+    .attachment-thumb {
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      object-fit: cover;
+      flex-shrink: 0;
+      cursor: pointer;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .attachment-doc-badge {
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      background: rgba(99, 102, 241, 0.18);
+      border: 1px solid rgba(99, 102, 241, 0.35);
+      color: #c7d2fe;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.68rem;
+      font-weight: 700;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .attachment-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .attachment-name {
+      font-size: 0.8rem;
+      color: var(--text-main);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      display: block;
+    }
+    .attachment-sub {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+      display: block;
+    }
+    .attachment-action-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text-main);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 0.74rem;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .attachment-action-btn.danger {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.35);
+      background: rgba(239, 68, 68, 0.12);
+    }
+    .history-att-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .history-att-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.74rem;
+      background: rgba(99, 102, 241, 0.14);
+      border: 1px solid rgba(99, 102, 241, 0.28);
+      color: #c7d2fe;
+      cursor: pointer;
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     /* 客户端页面特定样式微调 */
     /* 多选下拉：display 复用 form-control 外观，与学历等下拉完全一致 */
     .multi-select { position: relative; }
@@ -403,6 +514,7 @@
 
       <div class="alert alert-error" id="error-alert"></div>
       <div class="alert alert-success" id="success-alert"></div>
+      <div id="client-live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
       <form id="form-record" onsubmit="handleSubmit(event)">
         <!-- 新增：身份证识别录入 -->
@@ -461,12 +573,12 @@
         <div class="form-group">
           <div class="form-grid">
             <div class="form-group">
-              <label for="name">姓名 *</label>
-              <input type="text" id="name" class="form-control" placeholder="请先进行身份证识别" required disabled style="background: rgba(255,255,255,0.05); opacity: 0.6; cursor: not-allowed;">
+              <label for="name">姓名 <span aria-hidden="true">*</span></label>
+              <input type="text" id="name" name="name" class="form-control" autocomplete="name" aria-invalid="false" placeholder="请先进行身份证识别" required disabled style="background: rgba(255,255,255,0.05); opacity: 0.6; cursor: not-allowed;">
             </div>
             <div class="form-group">
-              <label for="nation">民族 *</label>
-              <select id="nation" class="form-control" required disabled style="background: rgba(255,255,255,0.05); opacity: 0.6; cursor: not-allowed;">
+              <label for="nation">民族 <span aria-hidden="true">*</span></label>
+              <select id="nation" name="nation" class="form-control" aria-invalid="false" required disabled style="background: rgba(255,255,255,0.05); opacity: 0.6; cursor: not-allowed;">
                 <option value="" disabled selected>请选择民族</option>
                 <option value="汉族">汉族</option>
                 <option value="壮族">壮族</option>
@@ -527,26 +639,26 @@
               </select>
             </div>
             <div class="form-group">
-              <label for="id_card">身份证号 *</label>
-              <input type="text" id="id_card" class="form-control" placeholder="请先进行身份证识别" required pattern="[0-9]{10}[01][0-9]{6}[0-9xX]" disabled style="background: rgba(255,255,255,0.05); opacity: 0.6; cursor: not-allowed;">
+              <label for="id_card">身份证号 <span aria-hidden="true">*</span></label>
+              <input type="text" id="id_card" name="id_card" class="form-control" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="18" aria-invalid="false" placeholder="请先进行身份证识别" required pattern="[0-9]{10}[01][0-9]{6}[0-9xX]" disabled style="background: rgba(255,255,255,0.05); opacity: 0.6; cursor: not-allowed;">
             </div>
             <div class="form-group">
-              <label for="phone">联系电话 *</label>
-              <input type="text" id="phone" class="form-control" placeholder="请输入联系电话" required>
+              <label for="phone">联系电话 <span aria-hidden="true">*</span></label>
+              <input type="tel" id="phone" name="phone" class="form-control" autocomplete="tel" inputmode="tel" aria-invalid="false" placeholder="请输入联系电话" required>
             </div>
             <div class="form-group">
-              <label for="address">常住地址 *</label>
-              <input type="text" id="address" class="form-control" placeholder="请输入当前常住详细地址" required>
+              <label for="address">常住地址 <span aria-hidden="true">*</span></label>
+              <input type="text" id="address" name="address" class="form-control" autocomplete="street-address" aria-invalid="false" placeholder="请输入当前常住详细地址" required>
             </div>
             <div class="form-group">
-              <label for="job">岗位/工种 *</label>
-              <select id="job" class="form-control" required>
+              <label for="job">岗位/工种 <span aria-hidden="true">*</span></label>
+              <select id="job" name="job" class="form-control" aria-invalid="false" required>
                 <option value="" disabled selected>正在加载岗位列表...</option>
               </select>
             </div>
             <div class="form-group">
-              <label for="education">学历 *</label>
-              <select id="education" class="form-control" required>
+              <label for="education">学历 <span aria-hidden="true">*</span></label>
+              <select id="education" name="education" class="form-control" aria-invalid="false" required>
                 <option value="" disabled selected>请选择学历</option>
                 <option value="初中">初中</option>
                 <option value="高中/中专">高中/中专</option>
@@ -557,9 +669,9 @@
               </select>
             </div>
             <div class="form-group">
-              <label>区域权限 *</label>
+              <label>区域权限 <span aria-hidden="true">*</span></label>
               <div class="multi-select" id="region-auth-multi">
-                <div class="form-control multi-select-display" onclick="toggleRegionMenu(event)">
+                <div class="form-control multi-select-display" tabindex="0" role="button" aria-label="选择区域权限" onclick="toggleRegionMenu(event)">
                   <span class="multi-select-value placeholder" id="region-auth-display">请选择区域权限</span>
                 </div>
                 <div class="multi-select-menu" id="region-auth-menu"></div>
@@ -570,13 +682,14 @@
 
         <div class="form-group" style="margin-top: 4px;">
           <label for="remark">备注</label>
-          <textarea id="remark" class="form-control" rows="3" maxlength="1000" placeholder="可填写本次培训的备注信息"></textarea>
+          <textarea id="remark" name="remark" class="form-control" rows="3" maxlength="1000" placeholder="可填写本次培训的备注信息"></textarea>
           <div style="display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap;">
-            <input type="file" id="remark-attachment" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar" style="display:none;" onchange="handleRemarkAttachmentChange(event)">
-            <button type="button" class="btn btn-secondary" style="width:auto; margin:0; padding:7px 12px; font-size:0.85rem;" onclick="document.getElementById('remark-attachment').click();">上传备注附件</button>
+            <input type="file" id="remark-attachment" name="remark_attachments" multiple class="visually-hidden" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.wps,.rtf,.md,.zip,.rar,.7z" onchange="handleRemarkAttachmentChange(event)">
+            <button type="button" class="btn btn-secondary" style="width:auto; margin:0; padding:7px 14px; font-size:0.85rem;" onclick="document.getElementById('remark-attachment').click();">上传备注附件（可多选）</button>
             <span id="remark-attachment-status" style="font-size:0.8rem; color:var(--text-muted); word-break:break-all;">未选择附件</span>
           </div>
-          <div style="font-size:0.75rem; color:var(--text-muted); margin-top:5px;">支持图片、PDF、Word、Excel、TXT、ZIP、RAR，单个文件不超过 10MB</div>
+          <div id="remark-attachment-list" class="attachment-list"></div>
+          <div style="font-size:0.75rem; color:var(--text-muted); margin-top:5px;">支持同时选择多个图片或文档（JPG/PNG/PDF/Word/Excel/PPT/CSV/TXT/WPS/压缩包），单个不超过 10MB，最多 20 个</div>
         </div>
 
         <button type="submit" id="btn-submit" class="btn btn-primary" style="margin-top: 15px;">确 认 提 交 信 息</button>
@@ -597,7 +710,7 @@
         <button class="btn btn-secondary" style="width: auto; padding: 6px 12px;" onclick="clearHistorySearch()">清除搜索</button>
       </div>
 
-      <div class="table-wrapper">
+      <div class="table-wrapper" role="region" tabindex="0" aria-label="历史录入记录">
         <table>
           <thead>
             <tr>
@@ -636,7 +749,7 @@
         <button class="btn btn-secondary" style="width: auto; padding: 6px 12px;" onclick="clearRestoreSearch()">清除搜索</button>
       </div>
 
-      <div class="table-wrapper">
+      <div class="table-wrapper" role="region" tabindex="0" aria-label="同单位员工门禁恢复列表">
         <table>
           <thead>
             <tr>
@@ -780,7 +893,7 @@
     function renderRegionMenu() {
       const menu = document.getElementById('region-auth-menu');
       if (!menu) return;
-      menu.innerHTML = '';
+      menu.replaceChildren();
       regionOptionsList.forEach(region => {
         const label = document.createElement('label');
         label.style.cssText = 'display:flex;align-items:center;gap:10px;padding:9px 12px;margin:0;border-radius:6px;cursor:pointer;font-size:0.95rem;color:#f8fafc;user-select:none;font-weight:normal;';
@@ -932,38 +1045,285 @@
     })();
 
     let compressedPhotoBlob = null; 
-    let remarkAttachmentFile = null;
+    const REMARK_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+    const REMARK_ATTACHMENT_MAX_COUNT = 20;
+    const REMARK_ATTACHMENT_EXT_SET = new Set([
+      '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp',
+      '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+      '.csv', '.txt', '.wps', '.rtf', '.md', '.zip', '.rar', '.7z'
+    ]);
+    let remarkAttachmentFiles = [];
+    let existingRemarkAttachments = [];
+    let deletedAttachmentIds = new Set();
+    let currentAttachmentRecordId = null;
+    let attachmentPreviewObjectUrls = [];
     let currentEditRecordId = null;
     let historyData = [];
     let historyPage = 1;
     let historyTotal = 0;
     const HISTORY_PAGE_SIZE = 20;
 
-    function resetRemarkAttachmentInput(existingName) {
-      remarkAttachmentFile = null;
-      const input = document.getElementById('remark-attachment');
+    function getClientAttachmentUrl(recordId, attachmentId, inline) {
+      return '/api/records/' + encodeURIComponent(recordId) + '/attachments/' + encodeURIComponent(attachmentId) +
+        '?token=' + encodeURIComponent(getSessionItem('token') || '') + (inline ? '&inline=1' : '');
+    }
+
+    function formatAttachmentSize(bytes) {
+      const size = Number(bytes || 0);
+      if (!size) return '';
+      if (size < 1024) return size + 'B';
+      if (size < 1024 * 1024) return (size / 1024).toFixed(1) + 'KB';
+      return (size / 1024 / 1024).toFixed(2) + 'MB';
+    }
+
+    function revokeAttachmentObjectUrls() {
+      attachmentPreviewObjectUrls.forEach(url => {
+        try { URL.revokeObjectURL(url); } catch (e) {}
+      });
+      attachmentPreviewObjectUrls = [];
+    }
+
+    function isAttachmentImage(filename, mimeType) {
+      const ext = (filename || '').split('.').pop().toLowerCase();
+      return (mimeType && mimeType.startsWith('image/')) || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].includes(ext);
+    }
+
+    function openClientAttachment(recordId, attachmentId, filename, isImage) {
+      if (!recordId || !attachmentId) return;
+      const ext = (filename || '').split('.').pop().toLowerCase();
+      if (isImage) {
+        previewImage(getClientAttachmentUrl(recordId, attachmentId, true));
+        return;
+      }
+      if (ext === 'pdf') {
+        window.open(getClientAttachmentUrl(recordId, attachmentId, true), '_blank', 'noopener');
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = getClientAttachmentUrl(recordId, attachmentId, false);
+      a.download = filename || '附件';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    function renderRemarkAttachmentList() {
+      revokeAttachmentObjectUrls();
       const status = document.getElementById('remark-attachment-status');
+      const listEl = document.getElementById('remark-attachment-list');
+      const keptExistingCount = existingRemarkAttachments.filter(a => !deletedAttachmentIds.has(Number(a.id))).length;
+      const totalSelected = keptExistingCount + remarkAttachmentFiles.length;
+
+      if (status) {
+        if (totalSelected === 0 && deletedAttachmentIds.size === 0) {
+          status.textContent = '未选择附件';
+          status.style.color = 'var(--text-muted)';
+        } else {
+          const parts = [];
+          if (keptExistingCount > 0) parts.push(`保留已有 ${keptExistingCount} 个`);
+          if (remarkAttachmentFiles.length > 0) parts.push(`新增待传 ${remarkAttachmentFiles.length} 个`);
+          if (deletedAttachmentIds.size > 0) parts.push(`待删除 ${deletedAttachmentIds.size} 个`);
+          status.textContent = parts.join(' · ');
+          status.style.color = 'var(--accent-color)';
+        }
+      }
+      if (!listEl) return;
+      listEl.replaceChildren();
+
+      existingRemarkAttachments.forEach(att => {
+        const attId = Number(att.id);
+        const isDeleted = deletedAttachmentIds.has(attId);
+        const chip = document.createElement('div');
+        chip.className = 'attachment-chip' + (isDeleted ? ' is-deleted' : '');
+
+        const isImg = Boolean(att.is_image) || isAttachmentImage(att.name, att.mime_type);
+        if (isImg && attId > 0 && currentAttachmentRecordId) {
+          const img = document.createElement('img');
+          img.className = 'attachment-thumb';
+          img.src = getClientAttachmentUrl(currentAttachmentRecordId, attId, true);
+          img.alt = att.name || '附件图片';
+          img.onclick = function() { previewImage(img.src); };
+          chip.appendChild(img);
+        } else {
+          const badge = document.createElement('button');
+          badge.type = 'button';
+          badge.className = 'attachment-doc-badge';
+          const ext = (att.name || '').split('.').pop().toUpperCase().slice(0, 4) || 'FILE';
+          badge.textContent = ext;
+          badge.title = '查看或下载附件';
+          badge.onclick = function() {
+            if (attId > 0 && currentAttachmentRecordId) {
+              openClientAttachment(currentAttachmentRecordId, attId, att.name, isImg);
+            }
+          };
+          chip.appendChild(badge);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'attachment-meta';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'attachment-name';
+        nameEl.textContent = att.name || '附件';
+        nameEl.title = att.name || '';
+        const subEl = document.createElement('span');
+        subEl.className = 'attachment-sub';
+        subEl.textContent = (att.size ? formatAttachmentSize(att.size) + ' · ' : '') + (isDeleted ? '提交后删除' : '已上传');
+        meta.appendChild(nameEl);
+        meta.appendChild(subEl);
+        chip.appendChild(meta);
+
+        if (attId > 0) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'attachment-action-btn' + (isDeleted ? '' : ' danger');
+          btn.textContent = isDeleted ? '撤销' : '删除';
+          btn.onclick = function() {
+            if (deletedAttachmentIds.has(attId)) {
+              const afterRestore = existingRemarkAttachments.filter(a => Number(a.id) === attId || !deletedAttachmentIds.has(Number(a.id))).length + remarkAttachmentFiles.length;
+              if (afterRestore > REMARK_ATTACHMENT_MAX_COUNT) {
+                showAlert('error', `单条记录最多保留 ${REMARK_ATTACHMENT_MAX_COUNT} 个附件`);
+                return;
+              }
+              deletedAttachmentIds.delete(attId);
+            } else {
+              deletedAttachmentIds.add(attId);
+            }
+            renderRemarkAttachmentList();
+          };
+          chip.appendChild(btn);
+        }
+
+        listEl.appendChild(chip);
+      });
+
+      remarkAttachmentFiles.forEach((file, idx) => {
+        const chip = document.createElement('div');
+        chip.className = 'attachment-chip';
+        const isImg = isAttachmentImage(file.name, file.type);
+        if (isImg) {
+          const objUrl = URL.createObjectURL(file);
+          attachmentPreviewObjectUrls.push(objUrl);
+          const img = document.createElement('img');
+          img.className = 'attachment-thumb';
+          img.src = objUrl;
+          img.alt = file.name;
+          img.onclick = function() { previewImage(objUrl); };
+          chip.appendChild(img);
+        } else {
+          const badge = document.createElement('span');
+          badge.className = 'attachment-doc-badge';
+          badge.style.cursor = 'default';
+          badge.textContent = (file.name || '').split('.').pop().toUpperCase().slice(0, 4) || 'FILE';
+          chip.appendChild(badge);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'attachment-meta';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'attachment-name';
+        nameEl.textContent = file.name;
+        nameEl.title = file.name;
+        const subEl = document.createElement('span');
+        subEl.className = 'attachment-sub';
+        subEl.textContent = formatAttachmentSize(file.size) + ' · 待上传';
+        meta.appendChild(nameEl);
+        meta.appendChild(subEl);
+        chip.appendChild(meta);
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'attachment-action-btn danger';
+        removeBtn.textContent = '移除';
+        removeBtn.onclick = function() {
+          remarkAttachmentFiles.splice(idx, 1);
+          renderRemarkAttachmentList();
+        };
+        chip.appendChild(removeBtn);
+        listEl.appendChild(chip);
+      });
+    }
+
+    function resetRemarkAttachmentInput(existingListOrName, recordId) {
+      remarkAttachmentFiles = [];
+      deletedAttachmentIds = new Set();
+      currentAttachmentRecordId = recordId || null;
+      if (Array.isArray(existingListOrName)) {
+        existingRemarkAttachments = existingListOrName.slice();
+      } else if (existingListOrName) {
+        existingRemarkAttachments = [{ id: 0, name: String(existingListOrName), size: 0, is_image: isAttachmentImage(String(existingListOrName), '') }];
+      } else {
+        existingRemarkAttachments = [];
+      }
+      const input = document.getElementById('remark-attachment');
       if (input) input.value = '';
-      if (!status) return;
-      status.textContent = existingName ? `已有附件：${existingName}（不重新上传则保留）` : '未选择附件';
-      status.style.color = existingName ? 'var(--accent-color)' : 'var(--text-muted)';
+      renderRemarkAttachmentList();
     }
 
     function handleRemarkAttachmentChange(event) {
-      const file = event.target.files && event.target.files[0];
-      if (!file) return;
-      if (file.size > 10 * 1024 * 1024) {
-        showAlert('error', '备注附件不能超过 10MB');
-        resetRemarkAttachmentInput('');
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      if (!files.length) return;
+
+      const keptExistingCount = existingRemarkAttachments.filter(a => !deletedAttachmentIds.has(Number(a.id))).length;
+      for (const file of files) {
+        const dotIdx = file.name.lastIndexOf('.');
+        const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '';
+        if (!REMARK_ATTACHMENT_EXT_SET.has(ext)) {
+          showAlert('error', `附件“${file.name}”格式不支持`);
+          continue;
+        }
+        if (file.size <= 0) {
+          showAlert('error', `附件“${file.name}”不能为空文件`);
+          continue;
+        }
+        if (file.size > REMARK_ATTACHMENT_MAX_BYTES) {
+          showAlert('error', `附件“${file.name}”不能超过 10MB`);
+          continue;
+        }
+        const dup = remarkAttachmentFiles.some(f => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified);
+        if (dup) continue;
+        if (keptExistingCount + remarkAttachmentFiles.length >= REMARK_ATTACHMENT_MAX_COUNT) {
+          showAlert('error', `单条记录最多允许保留 ${REMARK_ATTACHMENT_MAX_COUNT} 个附件`);
+          break;
+        }
+        remarkAttachmentFiles.push(file);
+      }
+      renderRemarkAttachmentList();
+    }
+
+    function syncFormFieldValidity(field) {
+      if (!field) return;
+      if (field.disabled) {
+        field.classList.remove('user-invalid-fallback');
+        field.setAttribute('aria-invalid', 'false');
         return;
       }
-      remarkAttachmentFile = file;
-      const status = document.getElementById('remark-attachment-status');
-      if (status) {
-        status.textContent = `已选择：${file.name}（${(file.size / 1024 / 1024).toFixed(2)}MB）`;
-        status.style.color = 'var(--accent-color)';
-      }
+      const valid = field.checkValidity();
+      field.classList.toggle('user-invalid-fallback', !valid);
+      field.setAttribute('aria-invalid', valid ? 'false' : 'true');
     }
+
+    function resetAllFormValidity() {
+      const form = document.getElementById('form-record');
+      if (!form) return;
+      form.querySelectorAll('input, select, textarea').forEach(el => {
+        el.classList.remove('user-invalid-fallback');
+        if (el.hasAttribute('aria-invalid')) el.setAttribute('aria-invalid', 'false');
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+      const form = document.getElementById('form-record');
+      if (!form) return;
+      form.querySelectorAll('input, select, textarea').forEach(el => {
+        el.addEventListener('blur', function() { syncFormFieldValidity(el); });
+        el.addEventListener('input', function() {
+          if (el.classList.contains('user-invalid-fallback') || el.getAttribute('aria-invalid') === 'true') {
+            syncFormFieldValidity(el);
+          }
+        });
+      });
+    });
 
     function compressImageFile(file, minSizeKB, maxSizeKB, callback) {
       if (typeof maxSizeKB === 'function') {
@@ -1162,6 +1522,8 @@
       const targetAlert = (type === 'error') ? errorAlert : successAlert;
       targetAlert.innerText = msg;
       targetAlert.style.display = 'block';
+      const liveEl = document.getElementById('client-live-status');
+      if (liveEl) liveEl.textContent = msg;
 
       // 2秒后开始淡出，2.5秒时完全隐藏
       alertTimeout = setTimeout(() => {
@@ -1266,7 +1628,7 @@
       const tbody = document.getElementById('restore-table-body');
       const noData = document.getElementById('restore-no-data');
       if (!tbody) return;
-      tbody.innerHTML = '';
+      tbody.replaceChildren();
 
       const mergedMap = new Map();
       selectedRestoreRecordsMap.forEach((val, key) => {
@@ -1470,7 +1832,7 @@
           historyPage = Number(result.page || historyPage || 1);
           if (historyData.length === 0) {
             noData.style.display = 'block';
-            tbody.innerHTML = '';
+            tbody.replaceChildren();
             if (historyTotal > 0 && historyPage > 1) {
               historyPage = Math.ceil(historyTotal / HISTORY_PAGE_SIZE);
               loadHistory();
@@ -1480,7 +1842,7 @@
             return;
           }
           noData.style.display = 'none';
-          tbody.innerHTML = '';
+          tbody.replaceChildren();
           historyData.forEach(row => {
             const tr = document.createElement('tr');
             let timeStr = row.created_at || '';
@@ -1488,6 +1850,16 @@
               timeStr = timeStr.replace('T', '<br>').substring(0, 23);
             }
             const safePhotoPath = row.photo_path ? row.photo_path.replace(/\\/g, '/') : '';
+            const rowAtts = Array.isArray(row.attachments) ? row.attachments : [];
+            let attHtml = '';
+            if (rowAtts.length > 0) {
+              attHtml = '<div class="history-att-list">' + rowAtts.map(att => {
+                const icon = (att.is_image || isAttachmentImage(att.name, att.mime_type)) ? '🖼️' : '📄';
+                return `<button type="button" class="history-att-pill" onclick="openClientAttachment(${Number(row.id)}, ${Number(att.id)}, decodeURIComponent('${encodeURIComponent(att.name || '附件')}'), ${Boolean(att.is_image)})" title="${escapeHtml(att.name || '')}">${icon} ${escapeHtml(att.name || '附件')}</button>`;
+              }).join('') + '</div>';
+            } else if (row.remark_attachment_name) {
+              attHtml = `<div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;">附件: ${escapeHtml(row.remark_attachment_name)}</div>`;
+            }
             tr.innerHTML = `
               <td style="text-align: center; vertical-align: middle;">
                 <img src="/${safePhotoPath}" class="table-img" onclick="previewImage('/${safePhotoPath}')" style="width:40px; height:50px; object-fit:cover; border-radius:4px; margin: 0 auto; display: block;">
@@ -1508,6 +1880,7 @@
                 </div>
                 <div style="font-size:0.8rem;color:var(--text-muted);margin-top:6px;white-space:normal;word-break:break-all;max-width:280px;" title="${escapeHtml(row.address)}">地址: <span style="color:var(--text-main);">${escapeHtml(row.address)}</span></div>
                 ${row.remark ? `<div style="font-size:0.8rem;color:var(--text-muted);margin-top:6px;white-space:normal;word-break:break-all;max-width:280px;">备注: <span style="color:var(--text-main);">${escapeHtml(row.remark)}</span></div>` : ''}
+                ${attHtml}
               </td>
               <td>
                 <div style="font-size:0.85rem;color:var(--text-main);">${timeStr}</div>
@@ -1687,7 +2060,10 @@
       document.getElementById('phone').value = record.phone;
       document.getElementById('address').value = record.address;
       document.getElementById('remark').value = record.remark || '';
-      resetRemarkAttachmentInput(record.remark_attachment_name || '');
+      const editAtts = (Array.isArray(record.attachments) && record.attachments.length > 0)
+        ? record.attachments
+        : (record.remark_attachment_name ? record.remark_attachment_name : []);
+      resetRemarkAttachmentInput(editAtts, record.id);
       // 动态处理 job 选项以支持历史脏数据的兼容回填
       const jobSelect = document.getElementById('job');
       const jobVal = record.job;
@@ -1769,7 +2145,8 @@
       currentEditRecordId = null;
       applySpecialWorkFeatureVisibility();
       document.getElementById('form-record').reset();
-      resetRemarkAttachmentInput('');
+      resetAllFormValidity();
+      resetRemarkAttachmentInput([], null);
       
       // 恢复禁用的样式和属性
       const nameField = document.getElementById('name');
@@ -1873,6 +2250,7 @@
 
     async function handleSubmit(e) {
       e.preventDefault();
+      document.getElementById('form-record').querySelectorAll('input, select, textarea').forEach(syncFormFieldValidity);
       
       if (currentEditRecordId === null && !compressedPhotoBlob) {
         showAlert('error', '请先上传您的照片！');
@@ -1881,6 +2259,7 @@
 
       const idCard = document.getElementById('id_card').value.trim();
       if (idCard.length !== 18 || (idCard[10] !== '0' && idCard[10] !== '1')) {
+        syncFormFieldValidity(document.getElementById('id_card'));
         showAlert('error', '身份证号格式不正确（必须为18位且第11位是0或1）！');
         return;
       }
@@ -1903,9 +2282,9 @@
       formData.append('region_auth', selectedRegionsVal);
       formData.append('remark', document.getElementById('remark').value);
       formData.append('id_card_img_path', document.getElementById('id_card_img_path').value);
-      if (remarkAttachmentFile) {
-        formData.append('remark_attachment', remarkAttachmentFile, remarkAttachmentFile.name);
-      }
+      remarkAttachmentFiles.forEach(file => {
+        formData.append('remark_attachments', file, file.name);
+      });
       
       if (compressedPhotoBlob) {
         formData.append('photo', compressedPhotoBlob, 'photo.jpg');
@@ -1922,6 +2301,9 @@
       if (currentEditRecordId !== null) {
         url = '/api/record/update';
         formData.append('record_id', currentEditRecordId);
+        if (deletedAttachmentIds.size > 0) {
+          formData.append('delete_attachment_ids', Array.from(deletedAttachmentIds).join(','));
+        }
       }
 
       try {
@@ -1937,7 +2319,7 @@
         if (handleAuthFail(response, result)) { submitBtn.disabled = false; submitBtn.innerText = currentEditRecordId ? '确 认 修 改 信 息' : '确 认 提 交 信 息'; return; }
         if (response.ok) {
           const isEdit = currentEditRecordId !== null;
-          showAlert('success', isEdit ? '修改信息成功！' : '提交录入信息成功！');
+          showAlert('success', (result && result.message) || (isEdit ? '修改信息成功！' : '提交录入信息成功！'));
           
           userSavedFields = {
             nation: document.getElementById('nation').value,
@@ -1954,7 +2336,8 @@
           document.getElementById('btn-cancel-edit').style.display = 'none';
 
           document.getElementById('form-record').reset();
-          resetRemarkAttachmentInput('');
+          resetAllFormValidity();
+          resetRemarkAttachmentInput([], null);
           resetSpecialWorkCertificate();
           
           // 重新禁用

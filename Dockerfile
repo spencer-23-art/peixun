@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y \
     libx11-6 \
     libxext6 \
     libxrender1 \
+    fonts-wqy-zenhei \
     && rm -rf /var/lib/apt/lists/*
 
 
