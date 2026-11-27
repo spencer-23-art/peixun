@@ -171,7 +171,7 @@
         '<div class="company-options ' + (state.recordCompanyOpen ? 'is-open' : '') + '">' + companyButtons + '</div></div>' +
       '<button class="toolbar-btn" type="button" aria-label="筛选培训记录" onclick="mobileAdminToggleRecordFilters(event)">' + icon('filter') + '</button>' +
       '<div class="download-wrap"><button class="toolbar-btn" type="button" aria-label="下载所选人员" onclick="mobileAdminToggleDownload(event)">' + icon('download') + '</button>' +
-        '<div class="download-chooser ' + (state.downloadOpen ? 'is-open' : '') + '"><h3>选择下载内容</h3><p>可按需要只下载一种内容。</p><div class="download-options"><button type="button" onclick="mobileAdminExport(\'excel\')">下载 Excel</button><button type="button" onclick="mobileAdminExport(\'csv\')">下载 CSV</button><button type="button" onclick="mobileAdminExport(\'photos\')">下载照片包</button><button type="button" onclick="mobileAdminExport(\'archives\')">下载员工档案 (PDF)</button>' + (specialWorkEnabled ? '<button type="button" onclick="mobileAdminExport(\'special_work\')">下载特殊工种证件</button><button type="button" onclick="mobileAdminExport(\'special_work_register\')">下载特殊工种登记表</button>' : '') + '</div></div></div></div>' +
+        '<div class="download-chooser ' + (state.downloadOpen ? 'is-open' : '') + '"><h3>选择下载内容</h3><p>可按需要只下载一种内容。</p><div class="download-options"><button type="button" onclick="mobileAdminExport(\'excel\')">下载 Excel</button><button type="button" onclick="mobileAdminExport(\'csv\')">下载 CSV</button><button type="button" onclick="mobileAdminExport(\'photos\')">下载照片包</button>' + (isPrimaryAdmin() ? '<button type="button" onclick="mobileAdminExport(\'archives\')">下载员工档案 (PDF)</button>' : '') + (specialWorkEnabled ? '<button type="button" onclick="mobileAdminExport(\'special_work\')">下载特殊工种证件</button><button type="button" onclick="mobileAdminExport(\'special_work_register\')">下载特殊工种登记表</button>' : '') + '</div></div></div></div>' +
       '<div class="filter-panel ' + (state.recordFiltersOpen ? 'is-open' : '') + '"><div class="filter-group"><span class="filter-group-label">下载状态</span><div class="filter-options">' + status('all', '全部') + status('pending', '未下载') + status('downloaded', '已下载') + status('today', '今日录入') + '</div></div><div class="filter-group"><span class="filter-group-label">岗位类型</span><div class="filter-options">' + jobCategory('all', '全部岗位') + jobCategory('special', '特殊工种') + '</div></div><div class="filter-group"><span class="filter-group-label">区域权限</span><div class="filter-options">' + regionButton('__all__', '全部区域') + regionButtons + '</div></div>' +
         '<div class="filter-panel-actions"><button type="button" onclick="mobileAdminClearRecordFilters()">重置</button><button type="button" class="apply-filter" onclick="mobileAdminToggleRecordFilters()">完成</button></div></div>' +
       '<div class="section-heading"><h3>' + esc(selectedCompany || '全部培训单位') + '</h3><span>当前 ' + records.length + ' 人</span></div><div class="record-stack">' +
@@ -181,8 +181,6 @@
     var downloaded = Number(r.is_gate_downloaded) === 1;
     var image = photoUrl(r.photo_path);
     var checked = selectedRecord(r.id);
-    var passed = Number(r.is_exam_passed) === 1;
-    var signed = Number(r.is_exam_signed) === 1;
     var attCount = Number(r.attachment_count) || 0;
     var ageWarning = r.gender === '女' ? Number(r.age) >= 55 : Number(r.age) >= 60;
     var ageHtml = (ageWarning ? '<span style="color:#ff0000;font-weight:bold;">' : '') + esc(r.age || '--') + '岁' + (ageWarning ? '</span>' : '');
@@ -192,7 +190,7 @@
       '<div class="record-details"><div><span>工作单位</span><strong>' + esc(r.company || '暂无单位') + '</strong></div><div><span>联系电话</span><strong>' + esc(r.phone || '--') + '</strong></div><div><span>身份证号</span><strong>' + esc(r.id_card || '--') + '</strong></div><div><span>录入人</span><strong>' + esc(r.recorder_name || '系统管理员') + '</strong></div><div><span>岗位 / 区域</span><strong>' + esc(r.job || '--') + ' · ' + esc(r.region_auth || '--') + '</strong></div>' +
       (attCount > 0 ? '<div><span>备注附件</span><strong>' + attCount + ' 个</strong></div>' : '') +
       (r.remark ? '<div class="wide"><span>备注</span><strong>' + esc(r.remark) + '</strong></div>' : '') + '</div>' +
-      '<div class="card-footer"><span class="record-time">录入 ' + esc(displayTime(r.created_at)) + '</span><span>' + (passed ? '<span class="small-action" style="display:inline-flex; align-items:center; justify-content:center; padding:4px 8px; font-size:.78rem; color:#fff; background:#dc2626; border-color:#dc2626; cursor:default;">' + (signed ? '已签字' : '合格') + '</span> ' : '') + '<button class="small-action" type="button" onclick="openRecordDetail(' + Number(r.id) + ')">详情</button> <button class="small-action" type="button" onclick="openEmployeeArchive(' + Number(r.id) + ')">档案</button> <button class="small-action" type="button" onclick="deleteRecord(' + Number(r.id) + ')">删除</button></span></div></article>';
+      '<div class="card-footer"><span class="record-time">录入 ' + esc(displayTime(r.created_at)) + '</span><span style="display:inline-flex;align-items:center;gap:5px;flex-wrap:nowrap;flex-shrink:0;"><button class="small-action" type="button" onclick="openRecordDetail(' + Number(r.id) + ')">详情</button>' + (isPrimaryAdmin() ? '<button class="small-action" type="button" onclick="openEmployeeArchive(' + Number(r.id) + ')">档案</button>' : '') + '<button class="small-action" type="button" onclick="deleteRecord(' + Number(r.id) + ')">删除</button></span></div></article>';
   }
   function recordPager() {
     var page = 1, total = 0, limit = 20;
@@ -739,7 +737,7 @@
     window.location.href = '/login';
   };
   window.addEventListener('adminidentityready', function () {
-    if (isMobile() && state.tab === 'settings') render();
+    if (isMobile()) render();
   });
   window.mobileAdminAddSettingsTag = function (type) {
     var config = state.settings.config;

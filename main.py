@@ -2021,6 +2021,7 @@ def get_employee_archive_json(
     admin = Depends(get_admin_user),
 ):
     """获取单人安全教育培训电子档案 JSON（适配单次考核流程）。"""
+    _require_primary_admin(admin)
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT id, region_auth FROM records WHERE id = ?", (record_id,))
@@ -2045,6 +2046,7 @@ def download_employee_archive_pdf(
 ):
     """导出单人安全教育培训档案 A4 PDF。"""
     admin = _resolve_user_from_token_or_header(token, authorization, require_admin=True)
+    _require_primary_admin(admin)
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT id, region_auth FROM records WHERE id = ?", (record_id,))
@@ -3164,6 +3166,7 @@ def export_employee_archives_zip(
 ):
     """批量导出员工安全培训档案 PDF 压缩包（支持勾选 ids 或当前筛选条件）。"""
     admin = _resolve_user_from_token_or_header(token, authorization, require_admin=True)
+    _require_primary_admin(admin)
     with get_db() as conn:
         cursor = conn.cursor()
         conditions, params = _build_admin_record_filter_clauses(
