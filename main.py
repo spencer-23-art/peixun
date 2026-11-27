@@ -114,6 +114,7 @@ DEFAULT_EXAM_SUBJECTS = [
 
 # 考试及格线：达到该分数后，该人员的同一科目不再允许重新答题。
 EXAM_PASSING_SCORE = 90
+EXAM_SIGNATURE_REQUIRED_SINCE = os.getenv("PEIXUN_EXAM_SIGNATURE_REQUIRED_SINCE", "2026-11-27 20:00:00").strip()
 
 def get_exam_file_map() -> dict:
     """读取 configs 中的考试科目配置，返回 {科目名: 文件名} 映射；缺失或损坏时回退默认。"""
@@ -2956,6 +2957,17 @@ def _region_match_conditions(column: str, region_list: list):
     conds = [f"',' || IFNULL({column}, '') || ',' LIKE '%,' || ? || ',%'" for _ in region_list]
     return "(" + " OR ".join(conds) + ")", list(region_list)
 
+def _is_qualified_exam_row(ex) -> bool:
+    """判定单条考试记录是否满足合格条件：签字上线前合格即可，上线后必须合格且含有效签名。"""
+    if not ex or int(ex['score'] or 0) < EXAM_PASSING_SCORE:
+        return False
+    sig_path = (ex['signature_path'] or '').strip() if 'signature_path' in ex.keys() else ''
+    if _managed_upload_path(sig_path):
+        return True
+    created = str(ex['created_at'] or '').strip().replace('T', ' ')[:19]
+    return bool(created) and created < EXAM_SIGNATURE_REQUIRED_SINCE
+
+
 def _enrich_records_metadata(cursor, records: list):
     """批量补全培训记录的多附件列表与最近考核/签字状态，避免 N+1 查询。"""
     if not records:
@@ -2992,15 +3004,21 @@ def _enrich_records_metadata(cursor, records: list):
             if (ex_last6 and ex_last6 == id_last6) or (not ex_last6 and str(ex['company'] or '').strip() == rec_company):
                 matched_exams.append(ex)
 
+        qualified_exams = [ex for ex in matched_exams if _is_qualified_exam_row(ex)]
         signed_passed = [
             ex for ex in matched_exams
             if int(ex['score'] or 0) >= EXAM_PASSING_SCORE and bool(_managed_upload_path(ex['signature_path']))
         ]
         passed_only = [ex for ex in matched_exams if int(ex['score'] or 0) >= EXAM_PASSING_SCORE]
-        selected_exam = signed_passed[0] if signed_passed else (passed_only[0] if passed_only else (matched_exams[0] if matched_exams else None))
+        selected_exam = (
+            signed_passed[0]
+            if signed_passed
+            else (qualified_exams[0] if qualified_exams else (passed_only[0] if passed_only else (matched_exams[0] if matched_exams else None)))
+        )
 
         rec['is_exam_passed'] = 1 if (passed_only or rec.get('is_exam_passed')) else 0
         rec['is_exam_signed'] = 1 if signed_passed else 0
+        rec['is_exam_qualified'] = 1 if qualified_exams else 0
         rec['latest_exam_id'] = int(selected_exam['id']) if selected_exam else None
         rec['latest_exam_score'] = int(selected_exam['score']) if selected_exam and selected_exam['score'] is not None else None
         rec['latest_exam_type'] = (selected_exam['exam_type'] or '') if selected_exam else ''
@@ -3754,8 +3772,7 @@ def check_exam_eligibility(data: dict):
 
         passed = get_passing_exam_record(cursor, name, id_last6, exam_type)
         if passed:
-            sig_path = (passed['signature_path'] or '').strip() if 'signature_path' in passed.keys() else ''
-            if not _managed_upload_path(sig_path):
+            if not _is_qualified_exam_row(passed):
                 sign_token = generate_exam_sign_token(passed['id'], name, id_last6)
                 return {
                     "code": 200,
