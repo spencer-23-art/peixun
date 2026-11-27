@@ -640,7 +640,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="var(--primary-color, #6366f1)" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
             <div>
               <p class="info-title">考试说明</p>
-              <p class="info-text">共25题 · 限时30分钟 · 90分及格 · 合格后需本人手写签字确认</p>
+              <p class="info-text">共25题 · 限时30分钟 · 90分及格 · 交卷前需本人手写签字确认</p>
             </div>
           </div>
 
@@ -686,6 +686,48 @@
           <span>下一题</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
         </button>
+      </div>
+    </section>
+
+    <!-- ===== 交卷前本人手写签字页面 ===== -->
+    <section class="panel hidden" id="sign-panel" aria-labelledby="pre-sign-heading">
+      <div class="start-header">
+        <div class="start-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+        </div>
+        <div>
+          <div class="start-title" id="pre-sign-heading">本人手写签字确认</div>
+          <div class="start-subtitle" id="pre-sign-subtitle">交卷前必须本人手写签字，未签字不能提交成绩</div>
+        </div>
+      </div>
+
+      <div class="result-area">
+        <div class="result-details" style="margin-bottom: 14px;">
+          <div class="detail-row"><span class="detail-label">考生姓名</span><span class="detail-value" id="pre-sign-name"></span></div>
+          <div class="detail-row"><span class="detail-label">考试科目</span><span class="detail-value" id="pre-sign-exam"></span></div>
+          <div class="detail-row"><span class="detail-label">已答题数</span><span class="detail-value" id="pre-sign-progress"></span></div>
+        </div>
+
+        <div class="sign-section" style="display: block;">
+          <div class="sign-header">
+            <h2 class="sign-title">请在下方空白处手写本人姓名</h2>
+            <span class="sign-badge" id="pre-sign-badge">必签项</span>
+          </div>
+          <p class="sign-hint" id="pre-sign-hint">答题完毕必须完成本人手写签字，否则无法提交成绩。</p>
+          <div class="sign-pad-box" id="pre-sign-pad-box" style="height: 210px;">
+            <canvas id="pre-sign-canvas" class="sign-canvas" aria-label="交卷前本人手写签字画板"></canvas>
+            <span class="sign-placeholder" id="pre-sign-placeholder">请在此处手写本人姓名</span>
+          </div>
+          <div class="sign-error-msg" id="pre-sign-error-msg" role="alert"></div>
+          <div class="sign-actions">
+            <button type="button" class="sign-btn sign-btn-clear" id="btn-pre-clear-sign" onclick="clearPreSignPad()">重写</button>
+            <button type="button" class="sign-btn sign-btn-submit" id="btn-pre-submit-sign" onclick="submitExamWithSignature()">签字并提交成绩</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="result-footer">
+        <button type="button" class="btn btn-secondary" id="btn-back-to-exam" onclick="returnToExamFromSign()">返回修改答案</button>
       </div>
     </section>
 
@@ -751,7 +793,7 @@
         <p id="exam-submit-dialog-message"></p>
         <div class="exam-submit-dialog-actions">
           <button type="button" class="exam-submit-cancel" autofocus onclick="closeSubmitConfirm()">否，继续答题</button>
-          <button type="button" class="exam-submit-confirm" onclick="confirmSubmitExam()">是，交卷</button>
+          <button type="button" class="exam-submit-confirm" onclick="confirmSubmitExam()">去签字交卷</button>
         </div>
       </div>
     </dialog>
@@ -832,17 +874,16 @@
       startedAtStr: '',
       timeLimit: 30 * 60,
       remainingTime: 0,
-      timerInterval: null
+      timerInterval: null,
+      timedOut: false
     };
+
+    let preSignSubmitting = false;
 
     let signState = {
       examRecordId: null,
       signToken: '',
       signed: false,
-      hasDrawn: false,
-      pointsCount: 0,
-      isDrawing: false,
-      lastPoint: null,
       submitting: false
     };
 
@@ -856,8 +897,10 @@
         panel.classList.add('hidden');
       });
       document.getElementById(panelId).classList.remove('hidden');
-      if (panelId === 'result-panel') {
-        requestAnimationFrame(() => resizeSignatureCanvas());
+      if (panelId === 'sign-panel') {
+        requestAnimationFrame(() => { if (preSignPad) preSignPad.resize(); });
+      } else if (panelId === 'result-panel') {
+        requestAnimationFrame(() => { if (postSignPad) postSignPad.resize(); });
       }
     }
 
@@ -1003,6 +1046,9 @@
       examData.startTime = Date.now();
       examData.startedAtStr = formatBeijingNow(new Date());
       examData.remainingTime = examData.timeLimit;
+      examData.timedOut = false;
+      preSignSubmitting = false;
+      if (preSignPad) preSignPad.clear();
 
       const btnSubmit = document.getElementById('btn-submit');
       if (btnSubmit) { btnSubmit.disabled = false; btnSubmit.textContent = '交卷'; }
@@ -1049,7 +1095,7 @@
       loadExamSubjects();
       bindImeSafeEnter('exam-name', () => document.getElementById('exam-id-last6')?.focus());
       bindImeSafeEnter('exam-id-last6', verifyIdentity);
-      initSignaturePad();
+      initSignaturePads();
 
       const submitDialog = document.getElementById('exam-submit-dialog');
       if (submitDialog) {
@@ -1170,8 +1216,8 @@
       if (!dialog || !message) return;
 
       message.textContent = unanswered > 0
-        ? `还有 ${unanswered} 道题未答，是否交卷？`
-        : '所有题目已答完，是否交卷？';
+        ? `还有 ${unanswered} 道题未答，是否进入签字并交卷？`
+        : '所有题目已答完，是否进入签字并交卷？';
       if (!dialog.open) dialog.showModal();
     }
 
@@ -1183,7 +1229,7 @@
     function confirmSubmitExam() {
       const dialog = document.getElementById('exam-submit-dialog');
       if (dialog && dialog.open) dialog.close();
-      submitExamNow();
+      openPreSubmitSignPanel(false);
     }
 
     function goToQuestion(index) {
@@ -1203,7 +1249,12 @@
         document.getElementById('timer').textContent =
           `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
         if (examData.remainingTime <= 0) {
-          submitExamNow();
+          clearInterval(examData.timerInterval);
+          examData.timerInterval = null;
+          examData.timedOut = true;
+          const dialog = document.getElementById('exam-submit-dialog');
+          if (dialog && dialog.open) dialog.close();
+          openPreSubmitSignPanel(true);
         }
       }, 1000);
     }
@@ -1213,7 +1264,50 @@
         openSubmitConfirm();
         return;
       }
-      submitExamNow();
+      openPreSubmitSignPanel(false);
+    }
+
+    function openPreSubmitSignPanel(isTimeout) {
+      if (isTimeout) {
+        examData.timedOut = true;
+      }
+      const total = examData.questions.length;
+      const answered = Object.keys(examData.answers).length;
+      const nameEl = document.getElementById('pre-sign-name');
+      const examEl = document.getElementById('pre-sign-exam');
+      const progEl = document.getElementById('pre-sign-progress');
+      const subEl = document.getElementById('pre-sign-subtitle');
+      const hintEl = document.getElementById('pre-sign-hint');
+      const backBtn = document.getElementById('btn-back-to-exam');
+      const btnSubmit = document.getElementById('btn-pre-submit-sign');
+      const btnClear = document.getElementById('btn-pre-clear-sign');
+      const errEl = document.getElementById('pre-sign-error-msg');
+
+      if (nameEl) nameEl.textContent = examData.name;
+      if (examEl) examEl.textContent = examData.examType;
+      if (progEl) progEl.textContent = `${answered}/${total} 题`;
+      if (subEl) {
+        subEl.textContent = examData.timedOut
+          ? '考试时间已到，请本人手写签字后提交成绩'
+          : '交卷前必须本人手写签字，未签字不能提交成绩';
+      }
+      if (hintEl) {
+        hintEl.textContent = examData.timedOut
+          ? '答题时间已结束，请手写本人姓名完成签字后提交成绩。'
+          : '答题完毕必须完成本人手写签字，否则无法提交成绩。';
+      }
+      if (backBtn) backBtn.style.display = examData.timedOut ? 'none' : 'block';
+      if (btnSubmit) { btnSubmit.disabled = false; btnSubmit.textContent = '签字并提交成绩'; }
+      if (btnClear) btnClear.disabled = false;
+      if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
+
+      showPanel('sign-panel');
+      announceExamStatus(examData.timedOut ? '考试时间已到，请本人手写签字后提交成绩' : '请手写本人姓名后提交成绩');
+    }
+
+    function returnToExamFromSign() {
+      if (examData.timedOut || preSignSubmitting) return;
+      showPanel('exam-panel');
     }
 
     function renderExamResult(opts) {
@@ -1231,10 +1325,11 @@
       const icon = document.getElementById('result-icon');
       const message = document.getElementById('result-message');
 
+      const isSigned = Boolean(opts.signed);
       if (isPass) {
         icon.className = 'result-icon-wrap result-icon-pass';
         icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
-        message.textContent = opts.customMessage || '恭喜您，考试通过！请完成下方本人签字确认';
+        message.textContent = opts.customMessage || (isSigned ? '恭喜您，考试通过并已完成本人签字确认！' : '恭喜您，考试通过！请完成下方本人签字确认');
         message.style.color = 'var(--accent-color)';
       } else {
         icon.className = 'result-icon-wrap result-icon-fail';
@@ -1250,44 +1345,68 @@
       const signPadContainer = document.getElementById('sign-pad-container');
       const signDoneView = document.getElementById('sign-done-view');
       const signBadge = document.getElementById('sign-status-badge');
+      const signHintText = document.getElementById('sign-hint-text');
       const backBtn = document.getElementById('back-exam-button');
 
-      signState.examRecordId = isPass ? (opts.examRecordId || null) : null;
-      signState.signToken = isPass ? (opts.signToken || '') : '';
-      signState.signed = Boolean(opts.signed);
+      signState.examRecordId = opts.examRecordId || null;
+      signState.signToken = opts.signToken || '';
+      signState.signed = isSigned;
       signState.submitting = false;
 
-      if (isPass && signState.examRecordId && signState.signToken) {
+      if (isSigned) {
         signSection.style.display = 'block';
-        if (signState.signed) {
-          signPadContainer.style.display = 'none';
-          signDoneView.style.display = 'block';
-          signBadge.textContent = '已签字';
-          signBadge.classList.add('is-signed');
-          if (backBtn) backBtn.textContent = '返回首页';
-        } else {
-          signPadContainer.style.display = 'block';
-          signDoneView.style.display = 'none';
-          signBadge.textContent = '待签字';
-          signBadge.classList.remove('is-signed');
-          if (backBtn) backBtn.textContent = '签字后返回';
-          clearSignaturePad();
-        }
+        signPadContainer.style.display = 'none';
+        signDoneView.style.display = 'block';
+        if (signHintText) signHintText.style.display = 'none';
+        signBadge.textContent = '已签字';
+        signBadge.classList.add('is-signed');
+        const previewImg = document.getElementById('sign-preview-img');
+        if (previewImg && opts.signatureDataUrl) previewImg.src = opts.signatureDataUrl;
+        const doneTime = document.getElementById('sign-done-time');
+        if (doneTime) doneTime.textContent = `签字时间：${opts.signedAt || formatBeijingNow(new Date())}`;
+        if (backBtn) backBtn.textContent = isPass ? '返回首页' : '更换科目 / 返回';
+      } else if (isPass && signState.examRecordId && signState.signToken) {
+        signSection.style.display = 'block';
+        signPadContainer.style.display = 'block';
+        signDoneView.style.display = 'none';
+        if (signHintText) signHintText.style.display = 'block';
+        signBadge.textContent = '待签字';
+        signBadge.classList.remove('is-signed');
+        if (backBtn) backBtn.textContent = '签字后返回';
+        clearSignaturePad();
       } else {
         signSection.style.display = 'none';
         if (backBtn) backBtn.textContent = '更换科目 / 返回';
       }
     }
 
-    async function submitExamNow() {
-      const btnSubmit = document.getElementById('btn-submit');
-      if (btnSubmit && btnSubmit.disabled) return;
-      if (btnSubmit) {
-        btnSubmit.disabled = true;
-        btnSubmit.textContent = '正在交卷...';
+    async function submitExamWithSignature() {
+      if (preSignSubmitting) return;
+      const errEl = document.getElementById('pre-sign-error-msg');
+      const setErr = (msg) => {
+        if (!errEl) return;
+        errEl.textContent = msg || '';
+        errEl.style.display = msg ? 'block' : 'none';
+        if (msg) announceExamStatus(msg);
+      };
+
+      if (!preSignPad || !preSignPad.hasValidInk()) {
+        setErr('请先在上方白色区域手写本人姓名，未签字不能提交成绩');
+        return;
       }
+
+      const btnSubmit = document.getElementById('btn-pre-submit-sign');
+      const btnClear = document.getElementById('btn-pre-clear-sign');
+      const backBtn = document.getElementById('btn-back-to-exam');
+      preSignSubmitting = true;
+      setErr('');
+      if (btnSubmit) { btnSubmit.disabled = true; btnSubmit.textContent = '正在提交成绩...'; }
+      if (btnClear) btnClear.disabled = true;
+      if (backBtn) backBtn.disabled = true;
+
       if (examData.timerInterval) {
         clearInterval(examData.timerInterval);
+        examData.timerInterval = null;
       }
 
       const answersToSend = examData.questions.map((question, idx) => ({
@@ -1299,6 +1418,7 @@
       const elapsedMinutes = Math.floor(elapsedSeconds / 60);
       const elapsedSecs = elapsedSeconds % 60;
       const duration = `${elapsedMinutes}分${elapsedSecs}秒`;
+      const signatureDataUrl = preSignPad.getDataUrl();
 
       try {
         const response = await fetch('/api/save_exam_record', {
@@ -1311,11 +1431,12 @@
             exam_type: examData.examType,
             duration: duration,
             started_at: examData.startedAtStr,
-            answers: answersToSend
+            answers: answersToSend,
+            signature_data: signatureDataUrl
           })
         });
         const result = await response.json();
-        if (result.code === 200 && result.data) {
+        if (response.ok && result.code === 200 && result.data) {
           const totalCount = result.data.total_count || examData.questions.length;
           renderExamResult({
             score: result.data.score,
@@ -1324,116 +1445,125 @@
             duration: duration,
             examRecordId: result.data.exam_record_id,
             signToken: result.data.sign_token,
-            signed: Boolean(result.data.signed)
+            signed: Boolean(result.data.signed),
+            signedAt: result.data.signed_at,
+            signatureDataUrl: signatureDataUrl
           });
           showPanel('result-panel');
         } else {
-          alert('成绩保存失败: ' + (result.message || result.detail || '服务器判分异常'));
-          if (btnSubmit) { btnSubmit.disabled = false; btnSubmit.textContent = '交卷'; }
+          setErr(result.detail || result.message || '成绩提交失败，请重试');
+          if (btnSubmit) { btnSubmit.disabled = false; btnSubmit.textContent = '签字并提交成绩'; }
+          if (btnClear) btnClear.disabled = false;
+          if (backBtn) backBtn.disabled = false;
         }
       } catch (error) {
         console.error('保存答题记录失败:', error);
-        alert('提交考卷网络错误，请稍后重试');
-        if (btnSubmit) { btnSubmit.disabled = false; btnSubmit.textContent = '交卷'; }
+        setErr('提交考卷网络错误，请稍后重试');
+        if (btnSubmit) { btnSubmit.disabled = false; btnSubmit.textContent = '签字并提交成绩'; }
+        if (btnClear) btnClear.disabled = false;
+        if (backBtn) backBtn.disabled = false;
+      } finally {
+        preSignSubmitting = false;
       }
     }
 
-    // ===== 手写签名画板逻辑 =====
-    let _signCtx = null;
+    // ===== 手写签名画板工厂（交卷前强制签字 + 历史补签共用） =====
+    let preSignPad = null;
+    let postSignPad = null;
 
-    function resizeSignatureCanvas() {
-      const canvas = document.getElementById('signature-canvas');
-      const box = document.getElementById('sign-pad-box');
-      if (!canvas || !box) return;
-      const rect = box.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
+    function createSignaturePad(cfg) {
+      const canvas = document.getElementById(cfg.canvasId);
+      const box = document.getElementById(cfg.boxId);
+      if (!canvas || !box) return null;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const targetW = Math.round(rect.width * dpr);
-      const targetH = Math.round(rect.height * dpr);
-      if (canvas.width === targetW && canvas.height === targetH) return;
+      let ctx = canvas.getContext('2d');
+      let hasDrawn = false;
+      let pointsCount = 0;
+      let isDrawing = false;
+      let lastPoint = null;
 
-      let prevDataUrl = '';
-      if (signState.hasDrawn && canvas.width > 0 && canvas.height > 0) {
-        try { prevDataUrl = canvas.toDataURL('image/png'); } catch (e) {}
-      }
-
-      canvas.width = targetW;
-      canvas.height = targetH;
-      _signCtx = canvas.getContext('2d');
-      _signCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      _signCtx.strokeStyle = '#0f172a';
-      _signCtx.lineWidth = 3;
-      _signCtx.lineCap = 'round';
-      _signCtx.lineJoin = 'round';
-
-      if (prevDataUrl) {
-        const img = new Image();
-        img.onload = () => _signCtx.drawImage(img, 0, 0, rect.width, rect.height);
-        img.src = prevDataUrl;
-      }
-    }
-
-    function getCanvasPos(canvas, event) {
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: event.clientX - rect.left,
-        y: event.clientY - rect.top
-      };
-    }
-
-    function initSignaturePad() {
-      const canvas = document.getElementById('signature-canvas');
-      if (!canvas) return;
-      _signCtx = canvas.getContext('2d');
-
-      const showSignErr = (msg) => {
-        const err = document.getElementById('sign-error-msg');
+      const showErr = (msg) => {
+        const err = document.getElementById(cfg.errorId);
         if (!err) return;
         err.textContent = msg || '';
         err.style.display = msg ? 'block' : 'none';
       };
 
+      const resize = () => {
+        const rect = box.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const targetW = Math.round(rect.width * dpr);
+        const targetH = Math.round(rect.height * dpr);
+        if (canvas.width === targetW && canvas.height === targetH) return;
+
+        let prevDataUrl = '';
+        if (hasDrawn && canvas.width > 0 && canvas.height > 0) {
+          try { prevDataUrl = canvas.toDataURL('image/png'); } catch (e) {}
+        }
+
+        canvas.width = targetW;
+        canvas.height = targetH;
+        ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (prevDataUrl) {
+          const img = new Image();
+          img.onload = () => ctx.drawImage(img, 0, 0, rect.width, rect.height);
+          img.src = prevDataUrl;
+        }
+      };
+
+      const getPos = (event) => {
+        const rect = canvas.getBoundingClientRect();
+        return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      };
+
       canvas.addEventListener('pointerdown', (e) => {
-        if (signState.signed || signState.submitting) return;
+        if (cfg.isLocked && cfg.isLocked()) return;
         e.preventDefault();
-        resizeSignatureCanvas();
+        resize();
         if (canvas.setPointerCapture) {
           try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
         }
-        const pt = getCanvasPos(canvas, e);
-        signState.isDrawing = true;
-        signState.lastPoint = pt;
-        signState.hasDrawn = true;
-        signState.pointsCount += 1;
-        const placeholder = document.getElementById('sign-placeholder');
+        const pt = getPos(e);
+        isDrawing = true;
+        lastPoint = pt;
+        hasDrawn = true;
+        pointsCount += 1;
+        const placeholder = document.getElementById(cfg.placeholderId);
         if (placeholder) placeholder.style.display = 'none';
-        showSignErr('');
+        showErr('');
 
-        _signCtx.beginPath();
-        _signCtx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
-        _signCtx.fillStyle = '#0f172a';
-        _signCtx.fill();
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
       });
 
       canvas.addEventListener('pointermove', (e) => {
-        if (!signState.isDrawing || signState.signed) return;
+        if (!isDrawing || (cfg.isLocked && cfg.isLocked())) return;
         e.preventDefault();
-        const pt = getCanvasPos(canvas, e);
-        if (signState.lastPoint) {
-          _signCtx.beginPath();
-          _signCtx.moveTo(signState.lastPoint.x, signState.lastPoint.y);
-          _signCtx.lineTo(pt.x, pt.y);
-          _signCtx.stroke();
+        const pt = getPos(e);
+        if (lastPoint) {
+          ctx.beginPath();
+          ctx.moveTo(lastPoint.x, lastPoint.y);
+          ctx.lineTo(pt.x, pt.y);
+          ctx.stroke();
         }
-        signState.lastPoint = pt;
-        signState.pointsCount += 1;
+        lastPoint = pt;
+        pointsCount += 1;
       });
 
       const endStroke = (e) => {
-        if (!signState.isDrawing) return;
-        signState.isDrawing = false;
-        signState.lastPoint = null;
+        if (!isDrawing) return;
+        isDrawing = false;
+        lastPoint = null;
         if (canvas.releasePointerCapture && e.pointerId !== undefined) {
           try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
         }
@@ -1441,28 +1571,62 @@
 
       canvas.addEventListener('pointerup', endStroke);
       canvas.addEventListener('pointercancel', endStroke);
+
+      const clear = () => {
+        if (ctx) {
+          const rect = canvas.getBoundingClientRect();
+          ctx.clearRect(0, 0, rect.width || canvas.width, rect.height || canvas.height);
+        }
+        hasDrawn = false;
+        pointsCount = 0;
+        isDrawing = false;
+        lastPoint = null;
+        const placeholder = document.getElementById(cfg.placeholderId);
+        if (placeholder) placeholder.style.display = 'flex';
+        showErr('');
+      };
+
+      return {
+        resize,
+        clear,
+        hasValidInk: () => hasDrawn && pointsCount >= 5,
+        getDataUrl: () => canvas.toDataURL('image/png')
+      };
+    }
+
+    function initSignaturePads() {
+      preSignPad = createSignaturePad({
+        canvasId: 'pre-sign-canvas',
+        boxId: 'pre-sign-pad-box',
+        placeholderId: 'pre-sign-placeholder',
+        errorId: 'pre-sign-error-msg',
+        isLocked: () => preSignSubmitting
+      });
+      postSignPad = createSignaturePad({
+        canvasId: 'signature-canvas',
+        boxId: 'sign-pad-box',
+        placeholderId: 'sign-placeholder',
+        errorId: 'sign-error-msg',
+        isLocked: () => signState.signed || signState.submitting
+      });
       window.addEventListener('resize', () => {
-        const panel = document.getElementById('result-panel');
-        if (panel && !panel.classList.contains('hidden')) {
-          resizeSignatureCanvas();
+        const signPanel = document.getElementById('sign-panel');
+        if (signPanel && !signPanel.classList.contains('hidden') && preSignPad) {
+          preSignPad.resize();
+        }
+        const resultPanel = document.getElementById('result-panel');
+        if (resultPanel && !resultPanel.classList.contains('hidden') && postSignPad) {
+          postSignPad.resize();
         }
       });
     }
 
+    function clearPreSignPad() {
+      if (preSignPad) preSignPad.clear();
+    }
+
     function clearSignaturePad() {
-      const canvas = document.getElementById('signature-canvas');
-      if (canvas && _signCtx) {
-        const rect = canvas.getBoundingClientRect();
-        _signCtx.clearRect(0, 0, rect.width || canvas.width, rect.height || canvas.height);
-      }
-      signState.hasDrawn = false;
-      signState.pointsCount = 0;
-      signState.isDrawing = false;
-      signState.lastPoint = null;
-      const placeholder = document.getElementById('sign-placeholder');
-      if (placeholder) placeholder.style.display = 'flex';
-      const err = document.getElementById('sign-error-msg');
-      if (err) { err.textContent = ''; err.style.display = 'none'; }
+      if (postSignPad) postSignPad.clear();
     }
 
     async function submitExamSignature() {
@@ -1475,12 +1639,11 @@
         if (msg) announceExamStatus(msg);
       };
 
-      if (!signState.hasDrawn || signState.pointsCount < 5) {
+      if (!postSignPad || !postSignPad.hasValidInk()) {
         setErr('请先在上方白色区域手写本人姓名后再确认提交');
         return;
       }
 
-      const canvas = document.getElementById('signature-canvas');
       const btnSubmit = document.getElementById('btn-submit-sign');
       const btnClear = document.getElementById('btn-clear-sign');
       signState.submitting = true;
@@ -1489,7 +1652,7 @@
       if (btnClear) btnClear.disabled = true;
 
       try {
-        const dataUrl = canvas.toDataURL('image/png');
+        const dataUrl = postSignPad.getDataUrl();
         const response = await fetch('/api/exam/sign', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1510,6 +1673,8 @@
         document.getElementById('sign-done-time').textContent = `签字时间：${signedAt}`;
         document.getElementById('sign-pad-container').style.display = 'none';
         document.getElementById('sign-done-view').style.display = 'block';
+        const hintEl = document.getElementById('sign-hint-text');
+        if (hintEl) hintEl.style.display = 'none';
         const badge = document.getElementById('sign-status-badge');
         badge.textContent = '已签字';
         badge.classList.add('is-signed');
@@ -1536,6 +1701,9 @@
       examData.startTime = Date.now();
       examData.startedAtStr = formatBeijingNow(new Date());
       examData.remainingTime = examData.timeLimit;
+      examData.timedOut = false;
+      preSignSubmitting = false;
+      if (preSignPad) preSignPad.clear();
 
       const btnSubmit = document.getElementById('btn-submit');
       if (btnSubmit) { btnSubmit.disabled = false; btnSubmit.textContent = '交卷'; }
@@ -1568,6 +1736,8 @@
       signState.examRecordId = null;
       signState.signToken = '';
       signState.signed = false;
+      examData.timedOut = false;
+      clearPreSignPad();
       clearSignaturePad();
 
       showPanel('start-panel');

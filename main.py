@@ -4139,12 +4139,60 @@ def get_questions(file: str):
         print(f"读取试题失败: {e}")
         raise HTTPException(status_code=500, detail="读取试题失败")
 
-# 保存答题记录（防作弊后端判分）
+def _process_signature_data_url(signature_data: str) -> Image.Image:
+    """校验手写签名 Data URL 非空、含有效笔迹并裁切为透明背景 PNG 图像。"""
+    sig_str = (signature_data or '').strip()
+    if not sig_str:
+        raise HTTPException(status_code=400, detail="答题完毕必须本人手写签字，否则不能提交成绩")
+    if ',' not in sig_str or not sig_str.lower().startswith('data:image/'):
+        raise HTTPException(status_code=400, detail="签名图片格式不正确")
+    header, b64_payload = sig_str.split(',', 1)
+    if 'base64' not in header.lower():
+        raise HTTPException(status_code=400, detail="签名编码格式不正确")
+    try:
+        raw_bytes = base64.b64decode(b64_payload, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="签名图片解码失败")
+    if len(raw_bytes) == 0 or len(raw_bytes) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="签名图片体积异常或超过 2MB 限制")
+
+    try:
+        img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
+        arr = np.array(img)
+    except Exception:
+        raise HTTPException(status_code=400, detail="无法识别签名图片内容")
+
+    # 同时兼容白底黑字与透明底黑字画布：有效笔迹要求 alpha > 20 且非纯白
+    alpha = arr[:, :, 3]
+    min_rgb = np.min(arr[:, :, :3], axis=2)
+    ink_mask = (alpha > 20) & (min_rgb < 240)
+    ink_pixels = int(np.count_nonzero(ink_mask))
+    if ink_pixels < 40:
+        raise HTTPException(status_code=400, detail="请工整手写您的姓名后再提交成绩")
+
+    # 清除白底为透明背景，裁切至笔迹范围并保留适度边距
+    arr[~ink_mask, 3] = 0
+    ys, xs = np.where(ink_mask)
+    h, w = arr.shape[:2]
+    pad = 12
+    x0 = max(0, int(xs.min()) - pad)
+    y0 = max(0, int(ys.min()) - pad)
+    x1 = min(w, int(xs.max()) + pad + 1)
+    y1 = min(h, int(ys.max()) + pad + 1)
+    clean_img = Image.fromarray(arr[y0:y1, x0:x1], mode="RGBA")
+    if clean_img.width > 800:
+        new_height = max(1, round(clean_img.height * (800 / clean_img.width)))
+        clean_img = clean_img.resize((800, new_height), Image.Resampling.LANCZOS)
+    return clean_img
+
+
+# 保存答题记录（防作弊后端判分 + 交卷前强制手写签字）
 @app.post("/api/save_exam_record")
 def save_exam_record(data: dict):
     if not is_exam_open():
         raise HTTPException(status_code=403, detail="当前非考试开放时间，禁止提交答卷")
     conn = None
+    sig_path = None
     try:
         name = (data.get('name') or '').strip()
         company = (data.get('company') or '').strip()
@@ -4153,9 +4201,13 @@ def save_exam_record(data: dict):
         duration = data.get('duration')
         started_at = (data.get('started_at') or '').strip()[:32] or None
         user_answers = data.get('answers', [])  # 格式: [{"question": "xxx", "user_answer": "对/错"}]
+        signature_data = (data.get('signature_data') or '').strip()
 
         if not name or not exam_type or len(id_last6) != 6:
             raise HTTPException(status_code=400, detail="缺少必要信息")
+
+        # 强制校验本人手写签字，未签字或空白签字直接拦截，绝不写入成绩
+        clean_sig_img = _process_signature_data_url(signature_data)
 
         # 1. 在后端重新加载正确答案，确保防作弊安全性（使用缓存优化）
         shiti_answers = get_exam_questions_answers(exam_type)
@@ -4234,7 +4286,7 @@ def save_exam_record(data: dict):
         # 保留全部历史记录（不覆盖），重考会产生多条；查询与导出时取最新一条即可
         # （export_excel 已 ORDER BY created_at DESC LIMIT 1）。
 
-        # 插入答题记录
+        # 插入答题记录并原子落盘本人手写签字
         created_at_str = beijing_now().strftime("%Y-%m-%d %H:%M:%S")
         cursor.execute('''
             INSERT INTO exam_records (name, company, id_last6, exam_type, score, answered_count, correct_count, duration, started_at, created_at)
@@ -4250,15 +4302,24 @@ def save_exam_record(data: dict):
                 VALUES (?, ?, ?, ?, ?)
             ''', (record_id, d["question"], d["user_answer"], d["correct_answer"], d["is_correct"]))
 
+        os.makedirs(SIGNATURES_DIR, exist_ok=True)
+        filename = f"sign_{record_id}_{uuid.uuid4().hex[:12]}.png"
+        sig_path = os.path.join(SIGNATURES_DIR, filename).replace('\\', '/')
+        clean_sig_img.save(sig_path, format="PNG")
+        cursor.execute(
+            "UPDATE exam_records SET signature_path = ?, signed_at = ? WHERE id = ?",
+            (sig_path, created_at_str, record_id),
+        )
+
         conn.commit()
         conn.close()
+        conn = None
 
         is_passed = score >= EXAM_PASSING_SCORE
-        sign_token = generate_exam_sign_token(record_id, name, id_last6) if is_passed else ""
 
         return {
             "code": 200,
-            "message": "答题记录保存成功",
+            "message": "答题记录与手写签字保存成功",
             "data": {
                 "exam_record_id": record_id,
                 "name": name,
@@ -4270,13 +4331,17 @@ def save_exam_record(data: dict):
                 "answered_count": answered_count,
                 "total_count": total_questions,
                 "passed": is_passed,
-                "need_sign": is_passed,
-                "signed": False,
-                "sign_token": sign_token,
+                "need_sign": False,
+                "signed": True,
+                "signed_at": created_at_str,
+                "signature_url": f"/{sig_path}",
+                "sign_token": "",
                 "created_at": created_at_str,
             }
         }
     except HTTPException:
+        if sig_path:
+            _remove_managed_upload(sig_path)
         if conn:
             try:
                 conn.rollback()
@@ -4286,6 +4351,8 @@ def save_exam_record(data: dict):
         raise  # L2: 保留 400/403/429 等具体错误，不被通用异常吞掉
     except Exception as e:
         print(f"保存答题记录失败: {e}")
+        if sig_path:
+            _remove_managed_upload(sig_path)
         if conn:  # L7: 异常时回滚，避免产生有主记录无详情的脏数据
             try:
                 conn.rollback()
@@ -4297,7 +4364,7 @@ def save_exam_record(data: dict):
 
 @app.post("/api/exam/sign")
 def sign_exam_record(data: dict):
-    """考核合格后提交手写签名，校验笔迹非空并落盘透明 PNG。"""
+    """历史已合格未签字记录补签接口：校验笔迹非空并落盘透明 PNG。"""
     try:
         exam_record_id = int(data.get('exam_record_id') or 0)
     except (TypeError, ValueError):
@@ -4312,45 +4379,7 @@ def sign_exam_record(data: dict):
     if not token_info:
         raise HTTPException(status_code=403, detail="签字凭证无效或已过期，请重新验证后补签")
 
-    if ',' not in signature_data or not signature_data.lower().startswith('data:image/'):
-        raise HTTPException(status_code=400, detail="签名图片格式不正确")
-    header, b64_payload = signature_data.split(',', 1)
-    if 'base64' not in header.lower():
-        raise HTTPException(status_code=400, detail="签名编码格式不正确")
-    try:
-        raw_bytes = base64.b64decode(b64_payload, validate=True)
-    except Exception:
-        raise HTTPException(status_code=400, detail="签名图片解码失败")
-    if len(raw_bytes) == 0 or len(raw_bytes) > 2 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="签名图片体积异常或超过 2MB 限制")
-
-    try:
-        img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
-        arr = np.array(img)
-    except Exception:
-        raise HTTPException(status_code=400, detail="无法识别签名图片内容")
-
-    # 同时兼容白底黑字与透明底黑字画布：有效笔迹要求 alpha > 20 且非纯白
-    alpha = arr[:, :, 3]
-    min_rgb = np.min(arr[:, :, :3], axis=2)
-    ink_mask = (alpha > 20) & (min_rgb < 240)
-    ink_pixels = int(np.count_nonzero(ink_mask))
-    if ink_pixels < 40:
-        raise HTTPException(status_code=400, detail="请工整手写您的姓名后再确认提交")
-
-    # 清除白底为透明背景，裁切至笔迹范围并保留适度边距
-    arr[~ink_mask, 3] = 0
-    ys, xs = np.where(ink_mask)
-    h, w = arr.shape[:2]
-    pad = 12
-    x0 = max(0, int(xs.min()) - pad)
-    y0 = max(0, int(ys.min()) - pad)
-    x1 = min(w, int(xs.max()) + pad + 1)
-    y1 = min(h, int(ys.max()) + pad + 1)
-    clean_img = Image.fromarray(arr[y0:y1, x0:x1], mode="RGBA")
-    if clean_img.width > 800:
-        new_height = max(1, round(clean_img.height * (800 / clean_img.width)))
-        clean_img = clean_img.resize((800, new_height), Image.Resampling.LANCZOS)
+    clean_img = _process_signature_data_url(signature_data)
 
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row

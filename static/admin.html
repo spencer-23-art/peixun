@@ -3934,7 +3934,7 @@
             '<div class="archive-kv-item wide"><span class="archive-kv-label">签字时间</span><span class="archive-kv-val">' + escapeHtml(exam.signed_at || '—') + '</span></div>' +
           '</div>' +
           '<div class="archive-sig-box">' +
-            '<div><div style="font-weight:600; color:var(--text-main); font-size:0.86rem;">本人考核确认签字</div><div style="font-size:0.74rem; color:var(--text-muted); margin-top:3px;">考核合格（90分及以上）后本人手写确认</div></div>' +
+            '<div><div style="font-weight:600; color:var(--text-main); font-size:0.86rem;">本人考核确认签字</div><div style="font-size:0.74rem; color:var(--text-muted); margin-top:3px;">答题完毕本人手写签字确认</div></div>' +
             (sigUrl ? '<div class="archive-sig-frame"><img src="' + escapeHtml(sigUrl) + '" alt="本人手写签字" class="archive-sig-img" onclick="openArchiveImageDialog(this.src, \'本人手写签字\')"></div>' : '<span style="color:#fbbf24; font-weight:600; font-size:0.82rem;">' + (exam.is_passed ? '合格待签字确认' : '未达到合格签字线') + '</span>') +
           '</div>';
 
