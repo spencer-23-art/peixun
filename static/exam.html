@@ -435,6 +435,13 @@
     .detail-row .detail-value { color: var(--text-main); font-weight: 500; }
 
     /* 本人签字确认区块 */
+    #sign-panel,
+    .sign-section {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-user-drag: none;
+    }
     .sign-section {
       background: rgba(255,255,255,0.04);
       border: 1px solid rgba(255,255,255,0.12);
@@ -467,6 +474,15 @@
       border-radius: 10px;
       overflow: hidden;
       height: 170px;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-user-drag: none;
+    }
+    .sign-pad-box.is-error {
+      border-color: #ef4444;
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
     }
     .sign-canvas {
       display: block;
@@ -474,6 +490,10 @@
       height: 100%;
       touch-action: none;
       cursor: crosshair;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-user-drag: none;
     }
     .sign-placeholder {
       position: absolute;
@@ -485,6 +505,9 @@
       font-size: 14px;
       pointer-events: none;
       user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-user-drag: none;
     }
     .sign-actions {
       display: flex; gap: 10px; margin-top: 10px;
@@ -1375,7 +1398,9 @@
       };
 
       if (!preSignPad || !preSignPad.hasValidInk()) {
-        setErr('请先在上方白色区域手写本人姓名，未签字不能提交成绩');
+        if (preSignPad) preSignPad.markError(true);
+        setErr('请签字后提交');
+        alert('请签字后提交');
         return;
       }
 
@@ -1473,6 +1498,32 @@
         err.style.display = msg ? 'block' : 'none';
       };
 
+      const markError = (hasError) => {
+        box.classList.toggle('is-error', Boolean(hasError));
+      };
+
+      const clearWindowSelection = () => {
+        try { window.getSelection()?.removeAllRanges?.(); } catch (_) {}
+      };
+
+      const stopNativeSelection = (e) => {
+        e.preventDefault();
+        clearWindowSelection();
+      };
+
+      [box, canvas].forEach((el) => {
+        el.addEventListener('selectstart', stopNativeSelection);
+        el.addEventListener('contextmenu', stopNativeSelection);
+        el.addEventListener('dragstart', stopNativeSelection);
+      });
+      canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        clearWindowSelection();
+      }, { passive: false });
+      canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+      }, { passive: false });
+
       const resize = () => {
         const rect = box.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
@@ -1511,6 +1562,8 @@
       canvas.addEventListener('pointerdown', (e) => {
         if (cfg.isLocked && cfg.isLocked()) return;
         e.preventDefault();
+        clearWindowSelection();
+        markError(false);
         resize();
         if (canvas.setPointerCapture) {
           try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
@@ -1565,15 +1618,48 @@
         pointsCount = 0;
         isDrawing = false;
         lastPoint = null;
+        markError(false);
         const placeholder = document.getElementById(cfg.placeholderId);
         if (placeholder) placeholder.style.display = 'flex';
         showErr('');
       };
 
+      const hasValidInk = () => {
+        if (!hasDrawn || canvas.width <= 0 || canvas.height <= 0 || !ctx) return false;
+        try {
+          const w = canvas.width;
+          const h = canvas.height;
+          const data = ctx.getImageData(0, 0, w, h).data;
+          let inkPixels = 0;
+          let minX = w, maxX = -1, minY = h, maxY = -1;
+          for (let y = 0; y < h; y++) {
+            const rowOffset = y * w * 4;
+            for (let x = 0; x < w; x++) {
+              const i = rowOffset + x * 4;
+              const a = data[i + 3];
+              if (a > 20 && (data[i] < 240 || data[i + 1] < 240 || data[i + 2] < 240)) {
+                inkPixels++;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+          if (maxX < 0) return false;
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const spanCss = Math.max(maxX - minX, maxY - minY) / dpr;
+          return inkPixels >= Math.round(35 * dpr) && spanCss >= 10;
+        } catch (_) {
+          return hasDrawn && pointsCount >= 5;
+        }
+      };
+
       return {
         resize,
         clear,
-        hasValidInk: () => hasDrawn && pointsCount >= 5,
+        markError,
+        hasValidInk,
         getDataUrl: () => canvas.toDataURL('image/png')
       };
     }
@@ -1624,7 +1710,9 @@
       };
 
       if (!postSignPad || !postSignPad.hasValidInk()) {
-        setErr('请先在上方白色区域手写本人姓名后再确认提交');
+        if (postSignPad) postSignPad.markError(true);
+        setErr('请签字后提交');
+        alert('请签字后提交');
         return;
       }
 

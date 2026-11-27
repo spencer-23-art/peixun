@@ -4160,7 +4160,7 @@ def _process_signature_data_url(signature_data: str) -> Image.Image:
     """校验手写签名 Data URL 非空、含有效笔迹并裁切为透明背景 PNG 图像。"""
     sig_str = (signature_data or '').strip()
     if not sig_str:
-        raise HTTPException(status_code=400, detail="答题完毕必须本人手写签字，否则不能提交成绩")
+        raise HTTPException(status_code=400, detail="请签字后提交")
     if ',' not in sig_str or not sig_str.lower().startswith('data:image/'):
         raise HTTPException(status_code=400, detail="签名图片格式不正确")
     header, b64_payload = sig_str.split(',', 1)
@@ -4185,7 +4185,7 @@ def _process_signature_data_url(signature_data: str) -> Image.Image:
     ink_mask = (alpha > 20) & (min_rgb < 240)
     ink_pixels = int(np.count_nonzero(ink_mask))
     if ink_pixels < 40:
-        raise HTTPException(status_code=400, detail="请工整手写您的姓名后再提交成绩")
+        raise HTTPException(status_code=400, detail="请签字后提交")
 
     # 清除白底为透明背景，裁切至笔迹范围并保留适度边距
     arr[~ink_mask, 3] = 0
